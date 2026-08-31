@@ -1,0 +1,7 @@
+{
+  "1.0.0": [
+    "合并 ACT 工作台 + 闪念簿为单一插件",
+    "修复 Windows CRLF 下 Today 聚焦任务不显示",
+    "GitHub 自更新指向 hopewang123456/ACT_Notebook"
+  ]
+}
