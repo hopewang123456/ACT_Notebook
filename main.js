@@ -816,6 +816,17 @@ var CAPTURE_DEFAULT_SETTINGS = {
   draftText: "",
   draftUpdatedAt: 0
 };
+var LARK_QUICK_DEFAULT = {
+  appId: "",
+  appSecret: "",
+  chatId: "",
+  enabled: false,
+  imported: {},
+  lastSyncAt: 0
+};
+var LARK_API_BASE = "https://open.feishu.cn/open-apis";
+var LARK_SYNC_INTERVAL_MS = 10 * 60 * 1e3;
+var LARK_MAX_PAGES = 4;
 function isMobileRuntime() {
   return import_obsidian.Platform.isMobileApp || import_obsidian.Platform.isMobile;
 }
@@ -1917,7 +1928,6 @@ var ActCaptureBridge = class {
   }
   async initCapture() {
     this.registerView(CAPTURE_VIEW_TYPE, (leaf) => new DailyCaptureView(leaf, this));
-    this.addSettingTab(new MobileDailyCaptureSettingTab(this.app, this));
     this.addCommand({
       id: "act-capture-open",
       name: "\u6253\u5F00\u95EA\u5FF5\u7C3F",
@@ -2468,7 +2478,8 @@ var MobileDailyCaptureSettingTab = class extends import_obsidian.PluginSettingTa
         this.plugin.settings.storageMode = value;
         await this.plugin.saveSettings();
         this.plugin.refreshOpenViews();
-        this.display();
+        if (this.onConfigChange) this.onConfigChange();
+        else this.display();
       });
     });
     if (this.plugin.settings.storageMode === "single") {
@@ -2541,7 +2552,8 @@ var MobileDailyCaptureSettingTab = class extends import_obsidian.PluginSettingTa
         else this.plugin.settings.dailyConfigSource = value;
         await this.plugin.saveSettings();
         this.plugin.refreshOpenViews();
-        this.display();
+        if (this.onConfigChange) this.onConfigChange();
+        else this.display();
       });
     });
     if (useObsidianSettings) {
@@ -2957,22 +2969,32 @@ var ActWorkspaceView = class _ActWorkspaceView extends import_obsidian.ItemView 
       rule: "\u7EDF\u4E00\u4ECE\u5468\u8BB0\u8BFB\u53D6\u3002\u70B9\u51FB\u6EF4\u7B54\u6E05\u5355\u533A\u57DF\u7684\u300C\u4EFB\u52A1\u66F4\u65B0\u300D\u6309\u94AE\u53EF\u540C\u6B65\u6EF4\u7B54\u6E05\u5355 + \u884C\u52A8\u6587\u4EF6\u5939\u7684\u5B8C\u6210\u8BB0\u5F55\u5230\u5468\u8BB0\u3002\u6765\u6E90\u8BC6\u522B\uFF1A\u6EF4\u7B54\u6E05\u5355\uFF1A\u2192 \u6EF4\u7B54\uFF1B\u805A\u7126/\u8DDF\u8FDB/\u4E5F\u8BB8\uFF1A\u2192 \u5BF9\u5E94\u884C\u52A8\u6765\u6E90\uFF1B\u5176\u4ED6 \u2192 \u8BA1\u5212\u3002"
     });
     const completed = [];
-    const weekFile = this.app.vault.getAbstractFileByPath(weekPath);
-    if (weekFile instanceof import_obsidian.TFile) {
-      const content = await this.app.vault.cachedRead(weekFile);
-      for (const line of content.split("\n")) {
-        if (/^\s*-\s*\[x\]/i.test(line) && line.includes(todayStr)) {
-          let text = line.replace(/^\s*-\s*\[x\]\s*/i, "").replace(/<!--.*?-->/g, "").replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/, "").trim();
-          const isDida = text.startsWith("\u6EF4\u7B54\u6E05\u5355\uFF1A") || text.startsWith("\u6EF4\u7B54\u6E05\u5355:");
-          const actionMatch = text.match(/^(聚焦|跟进|也许)[：:]/);
-          if (isDida) {
-            text = text.replace(/^滴答清单[：:]/, "").trim();
-            completed.push({ text, source: "\u6EF4\u7B54" });
-          } else if (actionMatch) {
-            text = text.replace(/^(?:聚焦|跟进|也许)[：:]/, "").trim();
-            completed.push({ text, source: actionMatch[1] });
-          } else {
-            completed.push({ text, source: "\u8BA1\u5212" });
+    // v2.0：优先读今日日报过程区完成块；无日报时回退读周报旧记录
+    const todayDailyPath = getDailyPath(this.F.daily, today);
+    const todayDaily = this.app.vault.getAbstractFileByPath(todayDailyPath);
+    if (todayDaily instanceof import_obsidian.TFile) {
+      const content = await this.app.vault.cachedRead(todayDaily);
+      for (const d of this.plugin.collectDailyDoneV2(content)) {
+        completed.push({ text: d.text, source: d.bucket });
+      }
+    } else {
+      const weekFile = this.app.vault.getAbstractFileByPath(weekPath);
+      if (weekFile instanceof import_obsidian.TFile) {
+        const content = await this.app.vault.cachedRead(weekFile);
+        for (const line of content.split("\n")) {
+          if (/^\s*-\s*\[x\]/i.test(line) && line.includes(todayStr)) {
+            let text = line.replace(/^\s*-\s*\[x\]\s*/i, "").replace(/<!--.*?-->/g, "").replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/, "").replace(/~~/g, "").trim();
+            const isDida = text.startsWith("\u6EF4\u7B54\u6E05\u5355\uFF1A") || text.startsWith("\u6EF4\u7B54\u6E05\u5355:");
+            const actionMatch = text.match(/^(聚焦|跟进|也许)[：:]/);
+            if (isDida) {
+              text = text.replace(/^滴答清单[：:]/, "").trim();
+              completed.push({ text, source: "\u6EF4\u7B54" });
+            } else if (actionMatch) {
+              text = text.replace(/^(?:聚焦|跟进|也许)[：:]/, "").trim();
+              completed.push({ text, source: actionMatch[1] });
+            } else {
+              completed.push({ text, source: "\u8BA1\u5212" });
+            }
           }
         }
       }
@@ -4268,11 +4290,141 @@ AI 备注:
     container.createDiv({ text, cls: "act-empty" });
   }
 };
+var COMMON_TASK_TEMPLATES = [
+  {
+    id: "vuln-fix",
+    name: "漏扫修复闭环",
+    steps: [
+      "核对新漏扫报告并确认影响范围 #work/hzdz",
+      "分派漏洞修复项并跟踪修复结果 #work/hzdz",
+      "验证修复后的部署包并保留证据 #work/hzdz",
+      "将修复结果发给张祖庆并确认接收 #work/hzdz"
+    ]
+  },
+  {
+    id: "api-integration",
+    name: "接口联调",
+    steps: [
+      "确认接口入参与返回字段 #work/hzdz",
+      "在测试环境完成接口联调 #work/hzdz",
+      "记录联调问题并跟进修复 #work/hzdz",
+      "回归验证并保留接口结果 #work/hzdz"
+    ]
+  },
+  {
+    id: "customer-data-check",
+    name: "客户数据核查",
+    steps: [
+      "明确客户反馈的数据范围与异常表现 #work/hzdz",
+      "对照原始表与接口结果定位差异 #work/hzdz",
+      "将核查结论与待补数据反馈客户 #work/hzdz",
+      "跟进客户确认并记录闭环结果 #work/hzdz"
+    ]
+  }
+];
+var CommonTaskTemplateSuggestModal = class extends import_obsidian.Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+  }
+  onOpen() {
+    this.contentEl.createEl("h2", { text: "插入常用工作任务模板" });
+    this.contentEl.createEl("p", { text: "选择后将步骤插入今日计划，并同步到过程区", cls: "act-support-lead" });
+    for (const item of COMMON_TASK_TEMPLATES) {
+      const button = this.contentEl.createEl("button", { text: `${item.name}（${item.steps.length} 步）` });
+      button.style.display = "block";
+      button.style.width = "100%";
+      button.style.marginBottom = "8px";
+      button.addEventListener("click", () => {
+        this.close();
+        void this.plugin.insertCommonTaskTemplate(item.id);
+      });
+    }
+  }
+  onClose() {
+    this.contentEl.empty();
+  }
+};
+var CompletionResultModal = class extends import_obsidian.Modal {
+  constructor(app, taskText, onDone, evidence = [], selected = []) {
+    super(app);
+    this.taskText = taskText;
+    this.onDone = onDone;
+    this.evidence = evidence;
+    this.selectedEvidence = new Set(selected);
+    this.finished = false;
+  }
+  onOpen() {
+    this.contentEl.createEl("h2", { text: "补一句完成结果（可选）" });
+    this.contentEl.createEl("p", { text: this.taskText, cls: "act-support-lead" });
+    const textarea = this.contentEl.createEl("textarea");
+    textarea.placeholder = "结果、数据或结论；证据可在下方勾选。Ctrl/Cmd + Enter 保存";
+    textarea.rows = 4;
+    textarea.style.width = "100%";
+    textarea.style.resize = "vertical";
+    if (this.evidence.length) {
+      this.contentEl.createEl("p", { text: "关联证据（可选）", cls: "act-support-lead" });
+      const list = this.contentEl.createDiv();
+      list.style.maxHeight = "150px";
+      list.style.overflowY = "auto";
+      for (const path of this.evidence) {
+        const label = list.createEl("label");
+        label.style.display = "block";
+        label.style.marginBottom = "4px";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = this.selectedEvidence.has(path);
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) this.selectedEvidence.add(path);
+          else this.selectedEvidence.delete(path);
+        });
+        label.appendChild(checkbox);
+        label.appendText(` ${path.split("/").pop()}`);
+      }
+    }
+    const finish = (save) => {
+      if (this.finished) return;
+      this.finished = true;
+      if (!save) this.onDone(null);
+      else {
+        const text = textarea.value.trim();
+        const evidence = [...this.selectedEvidence];
+        this.onDone(text || evidence.length ? { text, evidence } : null);
+      }
+      this.close();
+    };
+    textarea.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        finish(true);
+      }
+    });
+    const buttons = this.contentEl.createDiv();
+    buttons.style.display = "flex";
+    buttons.style.justifyContent = "flex-end";
+    buttons.style.gap = "8px";
+    buttons.style.marginTop = "12px";
+    const skip = buttons.createEl("button", { text: "跳过" });
+    skip.addEventListener("click", () => finish(false));
+    const save = buttons.createEl("button", { text: "保存结果" });
+    save.addEventListener("click", () => finish(true));
+    window.setTimeout(() => textarea.focus(), 50);
+  }
+  onClose() {
+    this.contentEl.empty();
+    if (!this.finished) {
+      this.finished = true;
+      this.onDone(null);
+    }
+  }
+};
 var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
   constructor() {
     super(...arguments);
     this.settings = DEFAULT_SETTINGS;
     this.completedDidaSyncing = false;
+    this.dailyProcessSnap = /* @__PURE__ */ new Map();
+    this.pendingSeedSubs = null;
     this.themeStyleEl = null;
     this.lastUpdateCheck = 0;
   }
@@ -4300,12 +4452,188 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
         void this.activateView();
       }, STARTUP_AUTO_OPEN_DELAY_MS);
     });
+    this.addCommand({
+      id: "act-inject-focus-actions",
+      name: "注入聚焦承诺行动到今日日报",
+      callback: () => {
+        void this.injectFocusActionsIntoToday();
+      }
+    });
+    this.addCommand({
+      id: "act-init-today-daily",
+      name: "初始化今日日报（创建+带入昨日延续）",
+      callback: () => {
+        void this.initTodayDailyFull();
+      }
+    });
+    this.addCommand({
+      id: "act-refresh-weekly",
+      name: "刷新本周周报（从日报只读重算，幂等）",
+      callback: () => {
+        void this.refreshCurrentWeeklyReport().then((added) => {
+          new import_obsidian.Notice(`[ACT] 周报已重算：新增对账 ${added} 条`);
+        }).catch(() => {
+          new import_obsidian.Notice("[ACT] 周报重算失败，详见控制台");
+        });
+      }
+    });
+    this.addCommand({
+      id: "act-refresh-monthly",
+      name: "刷新本月月报素材（从日报只读重算，幂等）",
+      callback: () => {
+        const monthKey = formatDateOnly(/* @__PURE__ */ new Date()).slice(0, 7);
+        void this.refreshMonthlySummaryForDate(`${monthKey}-01`).then((n) => {
+          new import_obsidian.Notice(n > 0 ? `[ACT] 月报素材已重算：${n} 项` : "[ACT] 本月月报不存在或暂无完成项");
+        }).catch(() => {
+          new import_obsidian.Notice("[ACT] 月报素材重算失败，详见控制台");
+        });
+      }
+    });
+    this.addCommand({
+      id: "act-insert-common-task-template",
+      name: "插入常用工作任务模板",
+      callback: () => {
+        new CommonTaskTemplateSuggestModal(this.app, this).open();
+      }
+    });
+    this.addCommand({
+      id: "act-copy-weekly-ai-context",
+      name: "复制本周 AI 分析上下文",
+      callback: () => {
+        void this.copyReportAiContext("weekly");
+      }
+    });
+    this.addCommand({
+      id: "act-copy-monthly-ai-context",
+      name: "复制本月 AI 分析上下文",
+      callback: () => {
+        void this.copyReportAiContext("monthly");
+      }
+    });
+    this.addCommand({
+      id: "act-seed-process-today",
+      name: "播种过程区到今日日报（若未播种）",
+      callback: () => {
+        const todayStr = formatDateOnly(/* @__PURE__ */ new Date());
+        const f = this.findDailyFileByDate(todayStr);
+        if (!f) {
+          new import_obsidian.Notice("[ACT] 今日日报不存在，请先初始化");
+          return;
+        }
+        void this.seedProcessArea(f).then((n) => {
+          new import_obsidian.Notice(n > 0 ? `[ACT] 已播种 ${n} 个任务块` : "[ACT] 无需播种（已播种或无待播任务）");
+        });
+      }
+    });
+    this.addCommand({
+      id: "act-build-monthly-summary",
+      name: "生成/刷新月报完成项汇总",
+      callback: () => {
+        void this.buildMonthlySummaryInteractive();
+      }
+    });
+    this.addCommand({
+      id: "act-migrate-legacy-reports",
+      name: "迁移旧版日报/周报到新模板（幂等，可重跑）",
+      callback: () => {
+        void this.migrateLegacyReports();
+      }
+    });
+    this.addCommand({
+      id: "act-set-or-remove-deadline",
+      name: "未解决问题 · 设置或移除截止日期",
+      callback: () => {
+        void this.setOrRemoveDeadlineAtCursor();
+      }
+    });
+    this.addCommand({
+      id: "act-backfill-history",
+      name: "历史日报/周报/月报全量回填",
+      callback: () => {
+        void this.backfillHistory();
+      }
+    });
+    // v2.0.5：阅读模式功能全部摘除（⏰标色/☆按钮/最近跟进装饰）——用户全程用编辑模式；
+    // ⭐/今日重点改为打字触发（syncStarPointers：计划行尾敲 ⭐ 自动联动指针行）
     this.dailyCheckSyncing = false;
+    // v2.0 完成态窄写：modify 只为检测过程区块头勾选翻转；防抖 + 空闲后才落，绝不重建区段
+    this.dailyProcessSnap = /* @__PURE__ */ new Map();
+    this.dailyModifyTimers = /* @__PURE__ */ new Map();
+    this.dailyLastModify = /* @__PURE__ */ new Map();
+    const scheduleApply = (file, delay) => {
+      const prev = this.dailyModifyTimers.get(file.path);
+      if (prev) window.clearTimeout(prev);
+      this.dailyModifyTimers.set(file.path, window.setTimeout(async () => {
+        this.dailyModifyTimers.delete(file.path);
+        const last = this.dailyLastModify.get(file.path) || 0;
+        const active2 = this.app.workspace.getActiveFile ? this.app.workspace.getActiveFile() : null;
+        const isActive2 = !!(active2 && active2.path === file.path);
+        if (isActive2 && Date.now() - last < 3500) {
+          scheduleApply(file, 3500);
+          return;
+        }
+        try {
+          await this.applyCompletionState(file, { promptResult: true });
+          await this.appendNewPlanBlocks(file);
+          await this.syncStarPointers(file);
+        } catch (err) {
+        }
+      }, delay));
+    };
     this.registerEvent(this.app.vault.on("modify", (file) => {
+      if (!(file instanceof import_obsidian.TFile) || file.extension !== "md" || !file.path.startsWith(this.F.daily + "/")) return;
+      if (this.dailyCheckSyncing) return;
+      this.dailyLastModify.set(file.path, Date.now());
+      const active = this.app.workspace.getActiveFile ? this.app.workspace.getActiveFile() : null;
+      scheduleApply(file, active && active.path === file.path ? 2500 : 1500);
+    }));
+    this.registerEvent(this.app.vault.on("create", (file) => {
       if (file instanceof import_obsidian.TFile && file.extension === "md" && file.path.startsWith(this.F.daily + "/")) {
-        void this.syncDailyCheckedItemsToDone(file);
+        window.setTimeout(() => {
+          void this.initDailyFromPrevious(file).then(() => this.injectFocusActionsIntoDaily(file)).then(() => this.seedProcessArea(file)).catch(() => {
+          });
+        }, 2e3);
       }
     }));
+    // v2.0.3 自愈：启动时与每次打开日报时补一次对齐（快照基线 + 计划新增追加），幂等
+    this.app.workspace.onLayoutReady(() => {
+      const todayStr = formatDateOnly(/* @__PURE__ */ new Date());
+      const f = this.findDailyFileByDate(todayStr);
+      if (f instanceof import_obsidian.TFile) {
+        void this.applyCompletionState(f).then(() => this.appendNewPlanBlocks(f)).then(() => this.syncStarPointers(f)).catch(() => {
+        });
+      }
+    });
+    this.registerEvent(this.app.workspace.on("file-open", (file) => {
+      if (!(file instanceof import_obsidian.TFile) || file.extension !== "md" || !file.path.startsWith(this.F.daily + "/")) return;
+      window.setTimeout(() => {
+        void this.applyCompletionState(file).then(() => this.appendNewPlanBlocks(file)).then(() => this.syncStarPointers(file)).catch(() => {
+        });
+      }, 1200);
+    }));
+    // 飞书快记：启动后静默拉一次，之后每 10 分钟一次；也可命令手动触发
+    this.addCommand({
+      id: "act-sync-lark-capture",
+      name: "同步飞书快记（拉取群消息到日报过程区）",
+      callback: () => {
+        void this.syncLarkQuickCapture().catch((error) => {
+          new import_obsidian.Notice(`[ACT] 飞书快记同步失败：${error instanceof Error ? error.message : String(error)}`);
+        });
+      }
+    });
+    this.app.workspace.onLayoutReady(() => {
+      window.setTimeout(() => {
+        if (!this.larkQuick().enabled) return;
+        void this.syncLarkQuickCapture({ silent: true }).catch((error) => {
+          console.error("[ACT] 飞书快记启动同步失败", error);
+        });
+      }, 8e3);
+    });
+    this.registerInterval(window.setInterval(() => {
+      if (!this.larkQuick().enabled) return;
+      void this.syncLarkQuickCapture({ silent: true }).catch(() => {
+      });
+    }, LARK_SYNC_INTERVAL_MS));
   }
   onunload() {
     this.removeThemeStyle();
@@ -4327,6 +4655,10 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
     this.settings.progressLog = Object.assign({}, DEFAULT_PROGRESS_LOG, saved?.progressLog);
     if (this.settings.terminalMode === "termy") this.settings.terminalMode = "terminal";
     this.settings.capture = Object.assign({}, CAPTURE_DEFAULT_SETTINGS, saved?.capture ?? saved?.captureSettings ?? {});
+    this.settings.larkQuick = Object.assign({}, LARK_QUICK_DEFAULT, saved?.larkQuick ?? {});
+    if (!this.settings.larkQuick.imported || typeof this.settings.larkQuick.imported !== "object") {
+      this.settings.larkQuick.imported = {};
+    }
   }
   async saveSettings() {
     await this.saveData(this.settings);
@@ -4602,251 +4934,2594 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
       this.completedDidaSyncing = false;
     }
   }
-  async syncActionCompletedToWeekly() {
-    const actionFolders = [
-      { path: this.F.focusAction, label: "聚焦" },
-      { path: this.F.activeAction, label: "跟进" },
-      { path: this.F.maybeAction, label: "也许" },
-      { path: this.F.daily, label: "日志" }
-    ];
-    const collectMarkdownFiles = (folder) => {
-      const files = [];
-      if (!(folder instanceof import_obsidian.TFolder)) return files;
-      for (const child of folder.children) {
-        if (child instanceof import_obsidian.TFile && child.extension === "md") {
-          files.push(child);
-        } else if (child instanceof import_obsidian.TFolder) {
-          files.push(...collectMarkdownFiles(child));
-        }
-      }
-      return files;
-    };
-    const itemsByDate = /* @__PURE__ */ new Map();
-    for (const af of actionFolders) {
-      const folder = this.app.vault.getAbstractFileByPath(af.path);
-      const files = collectMarkdownFiles(folder);
-      for (const child of files) {
-        const content = await this.app.vault.read(child);
-        const lines = content.split("\n");
-        let inDoneSection = false;
-        for (let i = 0; i < lines.length; i++) {
-          const line = lines[i];
-          if (/^#{2,3}\s+完成项/.test(line)) {
-            inDoneSection = true;
-            continue;
-          }
-          if (inDoneSection && /^#{1,2}\s+/.test(line)) {
-            inDoneSection = false;
-          }
-          if (!inDoneSection) continue;
-          const doneMatch = line.match(/^\s*(?:[-*]|\d+\.)\s*\[[xX]\].*✅\s*(\d{4}-\d{2}-\d{2})/);
-          if (!doneMatch) continue;
-          const dateKey = doneMatch[1];
-          const text = line.replace(/^\s*(?:[-*]|\d+\.)\s*\[[xX]\]\s*/, "").replace(/[!！]{1,3}\s*/g, "").replace(/\s*✅\s*\d{4}-\d{2}-\d{2}.*$/, "").trim();
-          if (!text) continue;
-          const bucket = itemsByDate.get(dateKey) ?? [];
-          bucket.push({ text, noteBasename: child.basename, source: af.label, dateKey });
-          itemsByDate.set(dateKey, bucket);
-        }
+  // ==================== v2.0 周报窄通道（勾选即追加 + 命令重算兜底） ====================
+  // 旧版全库扫描直写已废弃：周报只接收「已存在的当日日报」里的完成事实，无日报绝不编造
+  insertLinesIntoDayBlock(content, dayHeading, newEntries) {
+    const lines = content.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (/^###\s+/.test(lines[i]) && lines[i].includes(dayHeading)) {
+        let end = i + 1;
+        while (end < lines.length && !/^#{1,3}\s+/.test(lines[end])) end++;
+        const insertAt = lines[end - 1]?.trim() === "" ? end - 1 : end;
+        lines.splice(insertAt, 0, ...newEntries, "");
+        return lines.join("\n");
       }
     }
-    const todayStr = formatDateOnly(/* @__PURE__ */ new Date());
-    let todayCount = 0;
-    let backfillCount = 0;
-    for (const [dateKey, items] of itemsByDate) {
-      const date = /* @__PURE__ */ new Date(`${dateKey}T12:00:00`);
-      const weekId = formatWeekId(date);
-      const file = await this.ensureWeeklyFile(weekId);
-      const content = await this.app.vault.read(file);
-      const newEntries = [];
-      for (const item of items) {
-        const tagId = `${item.noteBasename}::${item.text.slice(0, 30)}`.replace(/[<>]/g, "");
-        const commentTag = `<!-- action:${tagId} -->`;
-        if (content.includes(commentTag)) continue;
-        newEntries.push(`- ${item.source}\uFF1A${item.text}\uFF08${item.noteBasename}\uFF09 \u2705 ${dateKey} ${commentTag}`);
-      }
-      if (newEntries.length === 0) continue;
-      const dayHeading = formatWeeklyLogHeading(date);
-      const lines = content.split("\n");
-      let inserted = false;
-      for (let i = 0; i < lines.length; i++) {
-        if (/^###\s+/.test(lines[i]) && lines[i].includes(dayHeading)) {
-          let end = i + 1;
-          while (end < lines.length && !/^#{1,3}\s+/.test(lines[end])) end++;
-          const insertAt = lines[end - 1]?.trim() === "" ? end - 1 : end;
-          lines.splice(insertAt, 0, ...newEntries, "");
-          inserted = true;
-          break;
-        }
-      }
-      if (!inserted) {
-        let dailyHeadingIdx = -1;
-        for (let i = 0; i < lines.length; i++) {
-          if (/^##\s+每日记录/.test(lines[i])) {
-            dailyHeadingIdx = i;
-            break;
-          }
-        }
-        if (dailyHeadingIdx === -1) {
-          lines.push("", "## \u6BCF\u65E5\u8BB0\u5F55", "");
-          dailyHeadingIdx = lines.length - 2;
-        }
-        let sectionEnd = dailyHeadingIdx + 1;
-        while (sectionEnd < lines.length && !/^#{1,2}\s+/.test(lines[sectionEnd])) sectionEnd++;
-        const dayBlock = [`### ${dayHeading}`, "", ...newEntries, ""];
-        lines.splice(sectionEnd, 0, ...dayBlock);
-        inserted = true;
-      }
-      if (inserted) {
-        await this.app.vault.modify(file, lines.join("\n"));
-        if (dateKey === todayStr) todayCount += newEntries.length;
-        else backfillCount += newEntries.length;
+    let dailyHeadingIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^##\s+每日记录/.test(lines[i])) {
+        dailyHeadingIdx = i;
+        break;
       }
     }
-    return { today: todayCount, backfill: backfillCount };
+    if (dailyHeadingIdx === -1) {
+      lines.push("", "## \u6BCF\u65E5\u8BB0\u5F55", "");
+      dailyHeadingIdx = lines.length - 2;
+    }
+    let sectionEnd = dailyHeadingIdx + 1;
+    while (sectionEnd < lines.length && !/^#{1,2}\s+/.test(lines[sectionEnd])) sectionEnd++;
+    lines.splice(sectionEnd, 0, `### ${dayHeading}`, "", ...newEntries, "");
+    return lines.join("\n");
   }
-  async syncDailyCheckedItemsToDone(dailyFile) {
-    new import_obsidian.Notice(`[ACT] syncDailyCheckedItemsToDone triggered: ${dailyFile.path}`);
-    if (this.dailyCheckSyncing) {
-      new import_obsidian.Notice("[ACT] syncDailyCheckedItemsToDone skipped: already syncing");
+  weeklyActionTag(noteBasename, text) {
+    const tagId = `${noteBasename}::${text.slice(0, 30)}`.replace(/[<>]/g, "");
+    return `<!-- action:${tagId} -->`;
+  }
+  async appendCompletionToWeekly(dateKey, items) {
+    if (this.isFrozenDate(dateKey) || !items || items.length === 0) return 0;
+    const date = /* @__PURE__ */ new Date(`${dateKey}T12:00:00`);
+    const weekId = formatWeekId(date);
+    const file = await this.ensureWeeklyFile(weekId);
+    const content = await this.app.vault.read(file);
+    const newEntries = [];
+    for (const item of items) {
+      if (!item || !item.text) continue;
+      const commentTag = this.weeklyActionTag(item.noteBasename, item.text);
+      if (content.includes(commentTag)) continue;
+      newEntries.push(`- ${item.bucket}：${item.text}（${item.noteBasename}） ✅ ${dateKey} ${commentTag}`);
+    }
+    if (newEntries.length === 0) return 0;
+    const next = this.insertLinesIntoDayBlock(content, formatWeeklyLogHeading(date), newEntries);
+    await this.app.vault.modify(file, next);
+    return newEntries.length;
+  }
+  async removeCompletionFromWeekly(dateKey, noteBasename, text) {
+    if (this.isFrozenDate(dateKey)) return false;
+    const date = /* @__PURE__ */ new Date(`${dateKey}T12:00:00`);
+    const weekId = formatWeekId(date);
+    const file = await this.ensureWeeklyFile(weekId);
+    const content = await this.app.vault.read(file);
+    const anchor = this.weeklyActionTag(noteBasename, text).replace(" -->", "");
+    const lines = content.split("\n").filter((l) => !(l.includes(anchor) && /^\s*-/.test(l)));
+    const next = lines.join("\n");
+    if (next === content) return false;
+    await this.app.vault.modify(file, next);
+    return true;
+  }
+  // 兼容入口：旧视图按钮/调用点语义 = 把当周各日完成对账进周报
+  async syncActionCompletedToWeekly() {
+    const today = await this.refreshCurrentWeeklyReport();
+    return { today, backfill: 0 };
+  }
+  // 一键打包周/月报 + 通用归纳规则，贴给任意 AI 即可补齐分析区
+  async buildReportAiContext(kind, date = /* @__PURE__ */ new Date()) {
+    const isWeekly = kind === "weekly";
+    const path = isWeekly ? `${this.F.weekly}/${formatWeekId(date)}.md` : `${this.F.monthly}/${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, "0")}.md`;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!file) return { ok: false, path };
+    const report = await this.app.vault.read(file);
+    const section = isWeekly ? "本周分析" : "本月分析";
+    let prompt = "";
+    const promptFile = this.app.vault.getAbstractFileByPath("ACT/+/_storage/agent-rules/report-analysis-prompt.md");
+    if (promptFile) prompt = await this.app.vault.read(promptFile);
+    if (!prompt.trim()) {
+      prompt = "请依据真实日报与报表素材归纳工作：只写推进、结果、遗留；未完成不得写成完成，不得臆造数据。";
+    }
+    const text = `${prompt.trim()}
+
+---
+
+# 待分析${isWeekly ? "周报" : "月报"}：${file.basename}
+
+请阅读下面真实文件全文，只补齐「## ${section}」：
+- 同一事项多天进展合并为「推进 / 结果 / 遗留」，不要逐日罗列
+- 只取 #work 前缀事项作为工作汇报；学习与生活不写入工作汇报
+- 未完成、阻塞、等待中的事项不得写成已完成
+- 没有证据的数字不要编造
+- 只输出「## ${section}」章节正文，不要改写素材区
+
+\`\`\`markdown
+${report}
+\`\`\`
+`;
+    return { ok: true, path, text, section };
+  }
+  async copyTextToClipboard(text) {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
       return;
     }
-    const basenameMatch = dailyFile.basename.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!basenameMatch) {
-      new import_obsidian.Notice("[ACT] syncDailyCheckedItemsToDone skipped: no date in basename");
-      return;
-    }
-    const [_, year, month, day] = basenameMatch;
-    const dateKey = `${year}-${month}-${day}`;
-    const todayStr = formatDateOnly(new Date());
-    new import_obsidian.Notice(`[ACT] dateKey=${dateKey}, todayStr=${todayStr}`);
-    if (dateKey !== todayStr) {
-      new import_obsidian.Notice("[ACT] syncDailyCheckedItemsToDone skipped: not today");
-      return;
-    }
-    let dailyContent;
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  async copyReportAiContext(kind) {
     try {
-      dailyContent = await this.app.vault.read(dailyFile);
+      const built = await this.buildReportAiContext(kind);
+      if (!built.ok) {
+        new import_obsidian.Notice(`[ACT] 报表不存在：${built.path}，请先生成`);
+        return false;
+      }
+      await this.copyTextToClipboard(built.text);
+      new import_obsidian.Notice(`[ACT] 已复制${kind === "weekly" ? "本周" : "本月"} AI 分析上下文（${built.text.length} 字），直接贴给任意 AI`);
+      return true;
     } catch (error) {
-      new import_obsidian.Notice(`[ACT] read failed: ${error.message}`);
-      return;
+      new import_obsidian.Notice(`[ACT] 复制失败：${error instanceof Error ? error.message : String(error)}`);
+      return false;
     }
-    const lines = dailyContent.split("\n");
-    const checkedItems = [];
-    let inCheckSection = false;
-    let currentBucket = null;
+  }
+  // v2.0「刷新本周周报」：纯读日报全量重算；冻结日不动、无日报天留空
+  async refreshCurrentWeeklyReport() {
+    const todayStr = formatDateOnly(/* @__PURE__ */ new Date());
+    const weekId = formatWeekId(/* @__PURE__ */ new Date(`${todayStr}T12:00:00`));
+    const monday = weekIdToDate(weekId);
+    let added = 0;
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(monday);
+      day.setDate(monday.getDate() + d);
+      const dayStr = formatDateOnly(day);
+      if (dayStr > todayStr) break;
+      if (this.isFrozenDate(dayStr)) continue;
+      const df = this.findDailyFileByDate(dayStr);
+      if (!df) continue;
+      let content;
+      try {
+        content = await this.app.vault.read(df);
+      } catch (error) {
+        continue;
+      }
+      const doneItems = this.collectDailyDoneV2(content);
+      added += await this.appendCompletionToWeekly(dayStr, doneItems.map((x) => ({ ...x, noteBasename: df.basename })));
+      // 移除「当天已回退」的条目（任务仍在日报但已不勾选）
+      const doneTexts = new Set(doneItems.map((x) => x.text));
+      const tasks = this.parseDailyTaskLines(content);
+      const seen = /* @__PURE__ */ new Set();
+      for (const tk of tasks) {
+        if (tk.indent > 0 || !tk.text || tk.checked || seen.has(tk.text)) continue;
+        if (["process", "plan", "temp", "open"].indexOf(tk.section) < 0) continue;
+        if (doneTexts.has(tk.text)) continue;
+        seen.add(tk.text);
+        await this.removeCompletionFromWeekly(dayStr, df.basename, tk.text);
+      }
+    }
+    await this.refreshWeeklyOpenIssuesForDate(todayStr);
+    await this.refreshWeeklyDetailsForDate(todayStr);
+    await this.refreshWeeklyStatusForDate(todayStr);
+    return added;
+  }
+  collectDailyCheckedItems(content) {
+    const lines = content.split("\n");
+    const collected = { focus: {}, summary: {} };
+    let section = null;
+    let bucket = null;
     for (const line of lines) {
-      if (/^#{2,3}\s+今日总结/.test(line)) {
-        inCheckSection = true;
-        currentBucket = null;
+      if (/^##\s+今日重点/.test(line)) {
+        section = "focus";
+        bucket = null;
         continue;
       }
-      if (inCheckSection && /^#{1,2}\s+/.test(line)) {
-        inCheckSection = false;
-        currentBucket = null;
+      if (/^##\s+今日总结/.test(line)) {
+        section = "summary";
+        bucket = null;
         continue;
       }
-      if (!inCheckSection) continue;
-      const bucketMatch = line.match(/^#{1,6}\s+(工作|学习|其它)$/);
+      if (/^#{1,2}\s+/.test(line)) {
+        section = null;
+        bucket = null;
+        continue;
+      }
+      if (!section) continue;
+      const bucketMatch = line.match(/^#{1,6}\s+(工作|学习|其它)\s*$/);
       if (bucketMatch) {
-        currentBucket = bucketMatch[1];
+        bucket = bucketMatch[1];
         continue;
       }
       const checkMatch = line.match(/^\s*(?:[-*]|\d+\.)\s*\[[xX]\]\s*(.+)$/);
-      if (!checkMatch || !currentBucket) continue;
-      const text = checkMatch[1].replace(/\s*✅\s*\d{4}-\d{2}-\d{2}.*$/, "").replace(/[!！]{1,3}\s*/g, "").trim();
+      if (!checkMatch || !bucket) continue;
+      const text = checkMatch[1].replace(/<!--[\s\S]*?-->/g, "").replace(/\s*✅\s*\d{4}-\d{2}-\d{2}.*$/, "").replace(/^[!！]{1,3}\s*/, "").trim();
       if (!text) continue;
-      checkedItems.push({ bucket: currentBucket, text });
+      if (!collected[section][bucket]) collected[section][bucket] = [];
+      collected[section][bucket].push(text);
     }
-    new import_obsidian.Notice(`[ACT] checkedItems found: ${checkedItems.length}`);
-    if (checkedItems.length === 0) return;
-    const doneSectionMatch = dailyContent.match(/^#{1,6}\s+完成项（自动同步到周记）\s*$/m);
-    if (!doneSectionMatch) {
-      new import_obsidian.Notice("[ACT] no 完成项 section found");
+    const result = [];
+    for (const b of ["工作", "学习", "其它"]) {
+      const src = collected.summary[b] && collected.summary[b].length ? collected.summary[b] : collected.focus[b] || [];
+      for (const text of src) result.push({ bucket: b, text });
+    }
+    return result;
+  }
+  // ==================== v1.2 日报闭环（计划 / 过程 / 未解决 / 明日计划） ====================
+  splitDailySections(content) {
+    const lines = content.split("\n");
+    const marks = [];
+    for (let i = 0; i < lines.length; i++) {
+      const h2 = lines[i].match(/^##\s+(.+?)\s*$/);
+      if (!h2) continue;
+      marks.push({ i, key: this.matchTaskSectionKey(h2[1]) });
+    }
+    const map = {};
+    for (let m = 0; m < marks.length; m++) {
+      const key = marks[m].key;
+      if (!key || map[key]) continue;
+      map[key] = { start: marks[m].i, end: m + 1 < marks.length ? marks[m + 1].i : lines.length };
+    }
+    return { lines, map };
+  }
+  findProcessBlockRange(lines, procStart, procEnd) {
+    // 过程区内部 ### 块标题属于 process 内部，不切段
+    return { start: procStart, end: procEnd };
+  }
+  // v3.0 跨天延续：只保留任务标题与行内标签，剥离完成态/星标/徽章
+  stripCarryMarks(raw) {
+    return String(raw || "")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/\s*✅\s*\d{4}-\d{2}-\d{2}[\s\S]*$/, "")
+      .replace(/⭐/g, "")
+      .replace(/[🟣🟡🟠🔴⚪🟢]/g, "")
+      .replace(/^\s*⏭\s*/, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  }
+  cleanTaskText(raw) {
+    let text = raw.replace(/<!--[\s\S]*?-->/g, "");
+    const dlMatch = text.match(/⏰\s*(\d{4}-\d{2}-\d{2})/);
+    const star = /⭐/.test(text);
+    const done = /✅\s*\d{4}-\d{2}-\d{2}/.test(text);
+    text = text.replace(/⭐/g, "");
+    text = text.replace(/~~/g, "");
+    text = text.replace(/\s*[🟣🟡🟠🔴]\s*/g, " ");
+    text = text.replace(/\s*✓\s*/g, " ");
+    text = text.replace(/⏰\s*\d{4}-\d{2}-\d{2}/g, "");
+    text = text.replace(/\s*✅\s*\d{4}-\d{2}-\d{2}.*$/, "");
+    const tags = [];
+    text = text.replace(/#[^\s#「」【】]+/g, (m) => {
+      tags.push(m.slice(1));
+      return "";
+    });
+    text = text.replace(/^[⏭\s]+/, "").trim();
+    text = text.replace(/\s{2,}/g, " ").trim();
+    return { text, tags, deadline: dlMatch ? dlMatch[1] : null, star, done };
+  }
+  parseDailyTaskLines(content) {
+    const lines = content.split("\n");
+    const tasks = [];
+    let section = null;
+    let bucket = null;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const h2 = line.match(/^##\s+(.+?)\s*$/);
+      if (h2) {
+        section = this.matchTaskSectionKey(h2[1]);
+        bucket = null;
+        continue;
+      }
+      if (/^#{1,6}\s+/.test(line)) {
+        const bm = line.match(/^###?\s+(工作|学习|其它)\s*$/);
+        bucket = bm && (section === "plan" || section === "focus" || section === "tomorrow") ? bm[1] : null;
+        continue;
+      }
+      if (!section || ["focus", "plan", "temp", "open", "process", "tomorrow"].indexOf(section) < 0) continue;
+      // v1.7：过程区/旧数据用 checkbox；源区新格式为纯列表，完成以行尾 ✅日期 标记
+      let cm = line.match(/^(\s*)(?:[-*]|\d+\.)\s+\[([ xX])\]\s*(.*)$/);
+      let checked = false;
+      let raw = null;
+      if (cm) {
+        checked = cm[2].toLowerCase() === "x";
+        raw = cm[3].trim();
+      } else if (section !== "process") {
+        const m2 = line.match(/^(\s*)(?:[-*])\s+(.+)$/);
+        if (m2) {
+          raw = m2[2].trim();
+          checked = /✅\s*\d{4}-\d{2}-\d{2}/.test(raw);
+        }
+      }
+      if (!cm && !raw) continue;
+      if (!raw) continue;
+      const info = this.cleanTaskText(raw);
+      tasks.push({
+        lineIdx: i,
+        indent: cm ? cm[1].length : (line.match(/^(\s*)/) || ["", ""])[1].length,
+        checked: checked || info.done,
+        section,
+        bucket,
+        rawText: raw,
+        text: info.text,
+        tags: info.tags,
+        deadline: info.deadline,
+        embeds: this.collectFollowingEmbeds(lines, i, lines.length)
+      });
+    }
+    return tasks;
+  }
+  bucketFromTags(tags) {
+    const list = (tags || []).map((t) => String(t).toLowerCase());
+    if (list.some((t) => t === "工作" || t === "work" || t.startsWith("work/"))) return "工作";
+    if (list.some((t) => t === "学习" || t === "learn")) return "学习";
+    if (list.some((t) => t === "其它" || t === "life")) return "其它";
+    return null;
+  }
+  resolveTaskBucket(task, allTasks) {
+    // v3.0：行内标签优先。新写法 #work / #work/项目 / #learn / #life；兼容旧中文标签 #工作 / #学习 / #其它
+    const fromTag = this.bucketFromTags(task.tags);
+    if (fromTag) return fromTag;
+    if (task.bucket) return task.bucket;
+    if (task.section === "temp" || task.section === "open") return "工作";
+    if (task.section === "focus" || task.section === "process") {
+      const src = allTasks.find((t2) => t2 !== task && t2.section === "plan" && t2.indent === 0 && t2.text === task.text);
+      if (src) {
+        const srcTagBucket = this.bucketFromTags(src.tags);
+        if (srcTagBucket) return srcTagBucket;
+        if (src.bucket) return src.bucket;
+      }
+    }
+    return "其它";
+  }
+  collectDailyDoneV2(content) {
+    const tasks = this.parseDailyTaskLines(content);
+    const doneMap = /* @__PURE__ */ new Map();
+    for (const t of tasks) {
+      if (t.indent > 0 || !t.checked || !t.text) continue;
+      const bucket = this.resolveTaskBucket(t, tasks);
+      const key = `${bucket}::${t.text}`;
+      if (!doneMap.has(key)) doneMap.set(key, { bucket, text: t.text });
+    }
+    const legacy = this.collectDailyCheckedItems(content);
+    for (const item of legacy) {
+      const key = `${item.bucket}::${item.text}`;
+      if (!doneMap.has(key)) doneMap.set(key, item);
+    }
+    const result = [];
+    for (const b of ["工作", "学习", "其它"]) {
+      for (const [, v] of doneMap) if (v.bucket === b) result.push(v);
+    }
+    return result;
+  }
+  // ==================== v1.3 过程区块级重建 ====================
+  parseProcessBlocks(lines, proc) {
+    const blocks = /* @__PURE__ */ new Map();
+    const orphanSubs = [];
+    const GROUP_TITLE_RE = /^(进行中|延期|未解决|已完成|已发生|⏭\s*持续跟进|⏸\s*等外部|持续跟进)(\s*（\d+）)?$/;
+    const BADGE_RE = /^(?:⚪|🟢|🟡|🟠|🟣|🔴|✅|🚫)\s*\[[^\]]+\]\s*/;
+    let cur = null;
+    let inCallout = false;
+    const startBlock = (titleText, fromLabel, i, headerRow) => {
+      cur = { titleText, fromLabel, lineIdx: i, headerRow, subRows: [], noteRows: [], tailBlankRows: [], calloutType: "info" };
+      inCallout = false;
+      blocks.set(titleText, cur);
+    };
+    for (let i = proc.start + 1; i < proc.end; i++) {
+      const line = lines[i];
+      // 加粗行标题：**任务名（来自 x）** 或 v1.4 **徽章 [状态·桶] 任务名**  进度条后缀
+      const bm = line.match(/^\*\*(.+?)\*\*(?:\s{2,}.*)?\s*$/);
+      if (bm) {
+        let inner = bm[1].trim();
+        let fromLabel = null;
+        const fm = inner.match(/^(.+?)（来自\s*([^）]+)）\s*$/);
+        if (fm) {
+          inner = fm[1].trim();
+          fromLabel = fm[2].trim();
+        }
+        const titleText = inner.replace(BADGE_RE, "").trim();
+        if (!GROUP_TITLE_RE.test(titleText)) startBlock(titleText, fromLabel, i, line);
+        else cur = null;
+        continue;
+      }
+      // 兼容旧 ### 标题（排除三段分组标题）
+      const bmOld = line.match(/^###\s+(.+?)\s*$/);
+      if (bmOld) {
+        const raw = bmOld[1].trim();
+        const fm = raw.match(/^(.+?)(?:\s*（来自\s*([^）]+)）\s*)?$/);
+        const titleText = (fm ? fm[1] : raw).replace(BADGE_RE, "").trim();
+        const fromLabel = fm && fm[2] ? fm[2].trim() : null;
+        if (!GROUP_TITLE_RE.test(titleText)) startBlock(titleText, fromLabel, i, line);
+        else cur = null;
+        continue;
+      }
+      if (!cur) {
+        const cm = line.match(/^(\s*)(?:[-*]|\d+\.)\s+\[([ xX])\]\s*(.+)$/);
+        if (cm && cm[1].length === 0 && cm[3].trim()) {
+          const headerChecked = cm[2].toLowerCase() === "x";
+          const info = this.cleanTaskText(cm[3]);
+          cur = { titleText: info.text, fromLabel: null, lineIdx: i, headerRow: `- [${headerChecked ? "x" : " "}] ${info.text}`, subRows: [], noteRows: [], tailBlankRows: [], calloutType: "info", headerChecked };
+          blocks.set(info.text, cur);
+          continue;
+        }
+        const nm = line.match(/^\s*>\s*(.+)$/);
+        if (nm) orphanSubs.push(line);
+        continue;
+      }
+      // callout 起始行：> [!info]- / > [!warning]- / > [!info]+ ...
+      const cm = line.match(/^\s*>\s*\[!(\w+)\][-+]?\s*(.*)$/);
+      if (cm) {
+        inCallout = true;
+        cur.calloutType = cm[1].toLowerCase();
+        continue;
+      }
+      if (inCallout) {
+        // callout 内的内容（跳过占位文案；checkbox 输入提升为子任务——用户在未拆解 callout 里直接敲 - [ ] 即可拆解）
+        const nm = line.match(/^\s*>\s*(.*)$/);
+        if (nm) {
+          const content = nm[1].trim();
+          const cm2 = content.match(/^(?:[-*]|\d+\.)\s+\[([ xX])\]\s*(.+)$/);
+          if (cm2) {
+            cur.subRows.push(`- [${cm2[1]}] ${cm2[2].trim()}`);
+            continue;
+          }
+          if (content && content !== "（暂无）" && !content.includes("暂无子任务") && !content.includes("即可拆解")) cur.noteRows.push(content);
+          continue;
+        }
+        // 离开 callout（空行 + 非 > 行）
+        inCallout = false;
+      }
+      if (/^\s*>\s*/.test(line)) {
+        // callout 外的孤引用块
+        const content = line.replace(/^\s*>\s*/, "").trim();
+        if (content && content !== "（暂无）" && !content.includes("暂无子任务") && !content.includes("即可拆解")) cur.noteRows.push(content);
+      } else if (/^(\s*)(?:[-*]|\d+\.)\s+\[[ xX]\]/.test(line)) {
+        // v1.12：顶格 checkbox 行 = 新块标题（块标题本身就是 checkbox）；缩进行 = 子任务
+        const ind = (line.match(/^(\s*)/) || ["", ""])[1];
+        if (ind.length === 0) {
+          const hm = line.match(/^(?:[-*]|\d+\.)\s+\[([ xX])\]\s*(.+)$/);
+          const headerChecked = hm ? hm[1].toLowerCase() === "x" : false;
+          const info = this.cleanTaskText(hm ? hm[2] : line);
+          cur = { titleText: info.text, fromLabel: null, lineIdx: i, headerRow: `- [${headerChecked ? "x" : " "}] ${info.text}`, subRows: [], noteRows: [], tailBlankRows: [], calloutType: "info", headerChecked };
+          inCallout = false;
+          blocks.set(info.text, cur);
+        } else {
+          cur.subRows.push(line);
+        }
+      } else if (line.trim() === "" || /^-{3,}$/.test(line.trim())) {
+        cur.tailBlankRows.push(line);
+      } else {
+        cur.noteRows.push(line.trim());
+      }
+    }
+    return { blocks, orphanSubs };
+  }
+  orderSourcesByFrom(sources) {
+    const bucketOrder = { "工作": 0, "学习": 1, "其它": 2 };
+    // v1.9：未解决的问题排最前（卡着的事优先看）
+    const sectionOrder = { open: 0, focus: 1, plan: 2, temp: 3 };
+    return [...sources].sort((a, b) => {
+      const sa = sectionOrder[a.section] ?? 9;
+      const sb = sectionOrder[b.section] ?? 9;
+      if (sa !== sb) return sa - sb;
+      const ba = bucketOrder[a.bucket || "其它"] ?? 9;
+      const bb = bucketOrder[b.bucket || "其它"] ?? 9;
+      return ba - bb;
+    });
+  }
+  collectProcessNotes(content) {
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    if (!proc) return [];
+    const { blocks } = this.parseProcessBlocks(lines, proc);
+    const notes = [];
+    for (const [title, blk] of blocks) {
+      for (const n of blk.noteRows) {
+        const m = n.match(/^\s*>\s*(.*)$/);
+        const raw = m ? m[1].trim() : n.replace(/^\s*>\s*/, "").trim();
+        if (!raw) continue;
+        notes.push({ block: title, text: raw });
+      }
+    }
+    return notes;
+  }
+  collectCompletionOutcomes(content) {
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    const outcomes = /* @__PURE__ */ new Map();
+    if (!proc) return outcomes;
+    const headers = this.parseProcessHeaderRows(lines, proc);
+    for (let i = 0; i < headers.length; i++) {
+      const header = headers[i];
+      if (!header.checked) continue;
+      const end = i + 1 < headers.length ? headers[i + 1].lineIdx : proc.end;
+      const rows = [];
+      let inResult = false;
+      for (const line of lines.slice(header.lineIdx + 1, end)) {
+        if (/^> \[[^\]]+\] 结果：/.test(line)) {
+          rows.push(line.slice(2));
+          inResult = true;
+        } else if (line.startsWith("> 证据：")) {
+          rows.push(line.slice(2));
+          inResult = false;
+        } else if (inResult && /^> (?!\[)/.test(line)) {
+          rows.push(line.slice(2));
+        } else if (/^> \[/.test(line)) {
+          inResult = false;
+        }
+      }
+      if (rows.length) outcomes.set(header.text, rows);
+    }
+    return outcomes;
+  }
+  parseNoteTimestamp(text) {
+    const tm = text.match(/^[\[【]\s*(\d{1,2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}|\d{4}\/\d{2}\/\d{2}|\d{2}-\d{2})\s*[\]】]/);
+    if (tm) return tm[1];
+    // v2.0.3：裸时间戳 `14:21 事实`（无括号，后须跟空格）也认——用户实际手写习惯
+    const tmb = text.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s+/);
+    if (tmb) return tmb[1];
+    const tm2 = text.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (tm2) return tm2[1];
+    const tm3 = text.match(/^(\d{2}-\d{2})(?!\d)/);
+    return tm3 ? tm3[1] : null;
+  }
+  // ==================== v1.4 状态机 ====================
+  isFollowupTask(text) {
+    return /^(跟进|对接|沟通|联系|同步|反馈)/.test((text || "").trim());
+  }
+  isCancelled(text) {
+    return /\/\/取消/.test(text || "");
+  }
+  isClosed(text) {
+    return /\/\/闭环/.test(text || "");
+  }
+  // v3.1 状态标记：//部分 = 推进了一部分；//等X = 我方做完、卡在外部
+  isPartial(text) {
+    return /\/\/部分/.test(text || "");
+  }
+  blockedParty(text) {
+    const m = String(text || "").match(/\/\/等(客户|审批|数据|同事|外部)/);
+    return m ? m[1] : "";
+  }
+  isBlocked(text) {
+    return this.blockedParty(text) !== "";
+  }
+  // 展示用文本：剥离状态标记（统计判断仍用原文）
+  stripStatusMarkers(text) {
+    return String(text || "")
+      .replace(/\/\/(?:部分|等(?:客户|审批|数据|同事|外部))/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  }
+  // 延续行里的等待天数后缀：剥离后用于首见日期比较与幂等追加
+  stripWaitSuffix(text) {
+    return String(text || "")
+      .replace(/（自\s*\d{2}-\d{2}，已等\s*\d+\s*天）/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  }
+  // ==================== v2.0 状态（显式优先，推断仅供显示） ====================
+  isTemplatePlaceholder(text) {
+    const t = (text || "").trim();
+    return /^(例|例如|举例|sample)/i.test(t);
+  }
+  noteHasTodayStamp(text, todayStr) {
+    const t = (text || "").trim();
+    if (!t) return false;
+    // v2.0：只认行首时间戳（[HH:MM]/[MM-DD]/[YYYY-MM-DD]），行内其它日期（如期限 10-01）不再否决
+    const lead = this.parseNoteTimestamp(t);
+    if (!lead) return false;
+    if (/^\d{1,2}:\d{2}/.test(lead)) return true;
+    return lead === todayStr || lead === todayStr.slice(5);
+  }
+  hasTodayAction(notes, todayStr) {
+    return (notes || []).some((n) => this.noteHasTodayStamp(n, todayStr));
+  }
+  matchTaskSectionKey(title) {
+    const t = title.trim();
+    if (/^今日重点/.test(t)) return "focus";
+    if (/^今日计划/.test(t)) return "plan";
+    if (/^当日计划/.test(t)) return "plan";
+    if (/^临时事项/.test(t)) return "temp";
+    if (/^过程/.test(t)) return "process";
+    if (/^未解决的问题/.test(t)) return "open";
+    if (/^明日计划/.test(t)) return "tomorrow";
+    if (/^今日总结/.test(t)) return "summary";
+    if (/^完成项/.test(t)) return "done";
+    if (/^每日记录/.test(t)) return "weeklyLog";
+    if (/^本周细节/.test(t)) return "weeklyDetails";
+    if (/^本周延期/.test(t)) return "weeklyDelayed";
+    if (/^本周阻塞/.test(t)) return "weeklyBlocked";
+    if (/^本周取消/.test(t)) return "weeklyCancelled";
+    if (/^本周闭环/.test(t)) return "weeklyClosed";
+    if (/^本周悬而未决/.test(t)) return "weeklyOpen";
+    if (/^本周要事/.test(t)) return "weeklyHigh";
+    if (/^本月完成项汇总/.test(t)) return "monthlySummary";
+    return null;
+  }
+  async refreshWeeklyDetailsForDate(dateKey) {
+    const df = this.findDailyFileByDate(dateKey);
+    if (!df) return;
+    const date = /* @__PURE__ */ new Date(`${dateKey}T12:00:00`);
+    const weekId = formatWeekId(date);
+    const file = await this.ensureWeeklyFile(weekId);
+    let content;
+    try {
+      content = await this.app.vault.read(file);
+    } catch (error) {
       return;
     }
-    const sectionStart = doneSectionMatch.index + doneSectionMatch[0].length;
-    let sectionEnd = dailyContent.length;
-    const afterSection = dailyContent.slice(sectionStart);
-    const nextHeadingMatch = afterSection.match(/^#{1,2}\s+/m);
-    if (nextHeadingMatch) {
-      sectionEnd = sectionStart + nextHeadingMatch.index;
-    }
-    const doneSectionLines = dailyContent.slice(sectionStart, sectionEnd).split("\n");
-    let currentDoneBucket = null;
-    let lastBucketEnd = -1;
-    const bucketRanges = {};
-    for (let i = 0; i < doneSectionLines.length; i++) {
-      const line = doneSectionLines[i];
-      const bucketMatch = line.match(/^#{1,6}\s+(工作|学习|其它)$/);
-      if (bucketMatch) {
-        if (currentDoneBucket && bucketRanges[currentDoneBucket]) {
-          bucketRanges[currentDoneBucket].end = i;
-        }
-        currentDoneBucket = bucketMatch[1];
-        bucketRanges[currentDoneBucket] = { start: i, end: doneSectionLines.length };
-        lastBucketEnd = i;
+    const monday = weekIdToDate(weekId);
+    const byDay = /* @__PURE__ */ new Map();
+    const blockOrder = [];
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(monday);
+      day.setDate(monday.getDate() + d);
+      const dayStr = formatDateOnly(day);
+      const ddf = this.findDailyFileByDate(dayStr);
+      if (!ddf) continue;
+      let dc;
+      try {
+        dc = await this.app.vault.read(ddf);
+      } catch (error) {
+        continue;
+      }
+      const notes = this.collectProcessNotes(dc);
+      if (notes.length === 0) continue;
+      if (!byDay.has(dayStr)) {
+        byDay.set(dayStr, []);
+        blockOrder.push(dayStr);
+      }
+      for (const n of notes) {
+        const tm = this.parseNoteTimestamp(n.text) || "";
+        const cleanText = tm ? n.text.replace(/^[\[【]\s*(?:\d{1,2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}|\d{2}-\d{2})\s*[\]】]\s*|^\d{1,2}:\d{2}(?::\d{2})?\s+/, "").trim() : n.text;
+        byDay.get(dayStr).push({ ts: tm, block: n.block, text: cleanText });
       }
     }
-    if (currentDoneBucket && bucketRanges[currentDoneBucket]) {
-      bucketRanges[currentDoneBucket].end = doneSectionLines.length;
+    if (blockOrder.length === 0) return;
+    const lines = [];
+    for (const day of blockOrder) {
+      const dt = new Date(`${day}T12:00:00`);
+      const dayHeading = `${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${["周一", "周二", "周三", "周四", "周五", "周六", "周日"][dt.getDay() === 0 ? 6 : dt.getDay() - 1]}`;
+      lines.push(`### ${dayHeading}`);
+      lines.push("");
+      for (const n of byDay.get(day)) {
+        const tag = n.ts ? `${n.ts} ` : "";
+        lines.push(`- ${tag}${n.text}（${n.block}）`);
+      }
+      lines.push("");
     }
-    const newLines = [];
-    for (const item of checkedItems) {
-      const tagId = `daily-done:${dateKey}:${item.bucket}:${item.text.slice(0, 30)}`.replace(/[<>]/g, "");
-      const commentTag = `<!-- ${tagId} -->`;
-      if (dailyContent.includes(commentTag)) continue;
-      const entryLine = `- [x] ${item.text} ✅ ${dateKey} ${commentTag}`;
-      const range = bucketRanges[item.bucket];
-      if (range) {
-        let insertAt = range.end;
-        for (let i = range.end - 1; i > range.start; i--) {
-          if (doneSectionLines[i].trim() !== "") {
-            insertAt = i + 1;
-            break;
-          }
+    const next = this.replaceSectionBody(content, "weeklyDetails", lines.join("\n"));
+    if (next !== content) await this.app.vault.modify(file, next);
+  }
+  // 周报「本周延期 / 取消 / 闭环」聚合：扫描本周日报任务行状态标记
+  async refreshWeeklyStatusForDate(dateKey) {
+    const date = /* @__PURE__ */ new Date(`${dateKey}T12:00:00`);
+    const weekId = formatWeekId(date);
+    const file = await this.ensureWeeklyFile(weekId);
+    let content;
+    try {
+      content = await this.app.vault.read(file);
+    } catch (error) {
+      return;
+    }
+    const monday = weekIdToDate(weekId);
+    const nextDayKey = (ds) => {
+      const d = new Date(`${ds}T12:00:00`);
+      d.setDate(d.getDate() + 1);
+      return formatDateOnly(d);
+    };
+    const groups = {
+      delayed: /* @__PURE__ */ new Map(),
+      cancelled: /* @__PURE__ */ new Map(),
+      closed: /* @__PURE__ */ new Map()
+    };
+    const blockedItems = [];
+    const blockedSeen = /* @__PURE__ */ new Set();
+    const order = [];
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(monday);
+      day.setDate(monday.getDate() + d);
+      const dayStr = formatDateOnly(day);
+      const ddf = this.findDailyFileByDate(dayStr);
+      if (!ddf) continue;
+      let dc;
+      try {
+        dc = await this.app.vault.read(ddf);
+      } catch (error) {
+        continue;
+      }
+      const tasks = this.parseDailyTaskLines(dc);
+      const seen = /* @__PURE__ */ new Set();
+      for (const t of tasks) {
+        if (t.indent > 0 || !t.text) continue;
+        const rawText = t.rawText || "";
+        const isCancelled = this.isCancelled(rawText);
+        const isClosed = this.isClosed(rawText);
+        const isBlocked = !isCancelled && !isClosed && this.isBlocked(rawText);
+        const displayText = this.stripWaitSuffix(this.stripStatusMarkers(t.text)).trim();
+        if (!displayText) continue;
+        // v3.1 阻塞项独立成组（按等待对象分组），不计入延期
+        if (!t.checked && isBlocked) {
+          if (blockedSeen.has(displayText)) continue;
+          blockedSeen.add(displayText);
+          const firstSeen = await this.findFirstSeenDate(t.text, nextDayKey(dayStr)) || dayStr;
+          blockedItems.push({
+            party: this.blockedParty(rawText),
+            text: displayText,
+            from: firstSeen,
+            days: Math.max(0, this.daysBetween(firstSeen, dateKey))
+          });
+          continue;
         }
-        doneSectionLines.splice(insertAt, 0, entryLine);
-        for (const key of Object.keys(bucketRanges)) {
-          if (bucketRanges[key].start >= insertAt) bucketRanges[key].start++;
-          if (bucketRanges[key].end >= insertAt) bucketRanges[key].end++;
+        const isDelayed = !t.checked && !isCancelled && !isClosed && /⏭/.test(rawText);
+        if (!isDelayed && !isCancelled && !isClosed) continue;
+        const key = `${dayStr}::${displayText}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const bucket = isCancelled ? "cancelled" : isClosed ? "closed" : "delayed";
+        if (!groups[bucket].has(dayStr)) {
+          groups[bucket].set(dayStr, []);
+          if (!order.includes(dayStr)) order.push(dayStr);
         }
-      } else {
-        newLines.push({ bucket: item.bucket, line: entryLine });
+        const dl = t.deadline ? ` ⏰${t.deadline}` : "";
+        groups[bucket].get(dayStr).push(`- ${displayText}${dl}`);
       }
     }
-    if (newLines.length > 0) {
-      for (const { bucket, line } of newLines) {
-        let bucketIdx = -1;
-        for (let i = 0; i < doneSectionLines.length; i++) {
-          if (doneSectionLines[i].trim() === `### ${bucket}`) {
-            bucketIdx = i;
-            break;
+    let next = content;
+    if (/^##\s+本周阻塞/m.test(next)) {
+      const body = [];
+      const counts = [];
+      let total = 0;
+      blockedItems.sort((a, b) => a.from.localeCompare(b.from) || a.text.localeCompare(b.text));
+      for (const party of ["客户", "审批", "数据", "同事", "外部"]) {
+        const items = blockedItems.filter((it) => it.party === party);
+        if (items.length === 0) continue;
+        total += items.length;
+        counts.push(`等${party} ${items.length}`);
+        body.push(`### 等${party}（${items.length} 项）`, "");
+        for (const it of items) body.push(`- ${it.text}（${it.from.slice(5)} 起，已等 ${it.days} 天）`);
+        body.push("");
+      }
+      body.push(total > 0 ? `**合计 ${total} 项：${counts.join(" · ")}**` : "（本周无）");
+      next = this.replaceSectionBody(next, "weeklyBlocked", body.join("\n"));
+    }
+    const sectionDefs = [
+      { key: "weeklyDelayed", title: "本周延期", map: groups.delayed },
+      { key: "weeklyCancelled", title: "本周取消", map: groups.cancelled },
+      { key: "weeklyClosed", title: "本周闭环", map: groups.closed }
+    ];
+    for (const def of sectionDefs) {
+      if (!new RegExp(`^##\\s+${def.title}`, "m").test(next)) continue;
+      const body = [];
+      let total = 0;
+      for (const dayStr of order) {
+        const items = def.map.get(dayStr);
+        if (!items || items.length === 0) continue;
+        total += items.length;
+        const dt = new Date(`${dayStr}T12:00:00`);
+        body.push(`### ${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`);
+        body.push("");
+        body.push(...items);
+        body.push("");
+      }
+      body.push(total > 0 ? `**合计 ${total} 项**` : "（本周无）");
+      next = this.replaceSectionBody(next, def.key, body.join("\n"));
+    }
+    if (next !== content) await this.app.vault.modify(file, next);
+  }
+  replaceSectionBody(content, key, newBody) {
+    const { lines, map } = this.splitDailySections(content);
+    const sec = map[key];
+    if (!sec) return content;
+    let bodyEnd = sec.end;
+    const tail = [];
+    while (bodyEnd - 1 > sec.start) {
+      const t = lines[bodyEnd - 1].trim();
+      if (t === "" || /^-{3,}$/.test(t)) {
+        tail.unshift(lines[bodyEnd - 1]);
+        bodyEnd--;
+        continue;
+      }
+      break;
+    }
+    const bodyLines = newBody.split("\n");
+    while (bodyLines.length && bodyLines[bodyLines.length - 1].trim() === "") bodyLines.pop();
+    const merged = [...lines.slice(0, sec.start + 1), "", ...bodyLines, ...tail, ...lines.slice(sec.end)];
+    return merged.join("\n");
+  }
+  // ==================== v2.0 意向/事实分离核心（2026-09-23 重构） ====================
+  // 原则：源区（计划/临时/未解决）= 意图，建报时播种；过程区 = 事实，播种一次后 100% 归用户。
+  // 插件对日报只做单行窄写（完成态回写），永不重建区段、永不删除任务块。
+  isFrozenDate(dateKey) {
+    return typeof dateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateKey) && dateKey < "2026-09-23";
+  }
+  dailyDateKey(file) {
+    return (file && file.basename ? file.basename.match(/^(\d{4}-\d{2}-\d{2})/) : [])[1] || null;
+  }
+  // ~~删除线~~ 只包任务文本；⭐/⏰/HTML 注释/状态标记（//部分 //等X）留在删除线外；幂等
+  wrapStrike(raw) {
+    if (!raw || raw.includes("~~")) return raw;
+    const comment = (raw.match(/<!--[\s\S]*?-->/) || [""])[0];
+    let body = comment ? raw.replace(comment, "") : raw;
+    const dl = (body.match(/⏰\s*\d{4}-\d{2}-\d{2}/) || [""])[0];
+    if (dl) body = body.replace(dl, "");
+    // v3.1：状态标记不随完成态进删除线，完成后仍可读
+    const markers = [...new Set(body.match(/\/\/(?:部分|等(?:客户|审批|数据|同事|外部))/g) || [])];
+    if (markers.length) body = body.replace(/\/\/(?:部分|等(?:客户|审批|数据|同事|外部))/g, " ");
+    const star = /⭐/.test(body);
+    body = body.replace(/⭐/g, "").replace(/\s{2,}/g, " ").trim();
+    if (!body) return raw;
+    let out = `~~${body}~~`;
+    if (markers.length) out += ` ${markers.join(" ")}`;
+    if (star) out += " ⭐";
+    if (dl) out += ` ${dl.trim()}`;
+    if (comment) out += ` ${comment}`;
+    return out.replace(/\s{2,}/g, " ").trim();
+  }
+  unwrapStrike(raw) {
+    return (raw || "").replace(/~~/g, "").replace(/\s{2,}/g, " ").trim();
+  }
+  // 过程区顶格 checkbox 行 = 任务块头（子任务有缩进不会误判）
+  parseProcessHeaderRows(lines, proc) {
+    const rows = [];
+    for (let i = proc.start + 1; i < proc.end; i++) {
+      const hm = lines[i].match(/^(?:[-*]|\d+\.)\s+\[([ xX])\]\s*(.+)$/);
+      if (!hm) continue;
+      const info = this.cleanTaskText(hm[2]);
+      if (!info.text) continue;
+      rows.push({ lineIdx: i, checked: hm[1].toLowerCase() === "x", text: info.text, rest: hm[2] });
+    }
+    return rows;
+  }
+  // ============ 飞书快记（手机发群消息，电脑开机后拉取归位） ============
+  larkQuick() {
+    if (!this.settings.larkQuick) this.settings.larkQuick = Object.assign({}, LARK_QUICK_DEFAULT);
+    return this.settings.larkQuick;
+  }
+  async larkHttp(options) {
+    return await (0, import_obsidian.requestUrl)(options);
+  }
+  // 凭据优先级：插件内手动配置 > 本机 lark-cli 已授权应用（~/.lark-cli/config.json）
+  // 避免把 appSecret 写进 Vault 的 data.json，防止随库同步/备份外泄
+  async larkCredentials() {
+    const cfg = this.larkQuick();
+    if (cfg.appSecret) return { appId: cfg.appId, appSecret: cfg.appSecret, source: "plugin" };
+    if (this.larkCliCredentials) return this.larkCliCredentials;
+    try {
+      const fs = require("fs");
+      const os = require("os");
+      const path = require("path");
+      const file = path.join(os.homedir(), ".lark-cli", "config.json");
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      const apps = Array.isArray(parsed.apps) ? parsed.apps : [];
+      const hit = apps.find((a) => a && a.appId === cfg.appId) || apps[0];
+      if (hit && typeof hit.appSecret === "string" && hit.appSecret) {
+        this.larkCliCredentials = { appId: hit.appId, appSecret: hit.appSecret, source: "lark-cli" };
+        return this.larkCliCredentials;
+      }
+      throw new Error("本机 lark-cli 密钥由系统安全存储托管，请使用 lark-cli 通道");
+    } catch (error) {
+      throw new Error(`未找到飞书凭据：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  async larkTenantToken(force = false) {
+    const creds = await this.larkCredentials();
+    if (!force && this.larkTokenCache && this.larkTokenCache.expireAt > Date.now() + 6e4) {
+      return this.larkTokenCache.token;
+    }
+    const resp = await this.larkHttp({
+      url: `${LARK_API_BASE}/auth/v3/tenant_access_token/internal`,
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ app_id: creds.appId, app_secret: creds.appSecret })
+    });
+    const data = resp.json || {};
+    if (data.code !== 0 || !data.tenant_access_token) {
+      throw new Error(`飞书授权失败：${data.msg || data.code || resp.status}`);
+    }
+    this.larkTokenCache = { token: data.tenant_access_token, expireAt: Date.now() + (data.expire - 300) * 1e3 };
+    return this.larkTokenCache.token;
+  }
+  async larkApi(route, options = {}) {
+    const cfg = this.larkQuick();
+    const token = await this.larkTenantToken(options.refreshToken === true);
+    const resp = await this.larkHttp({
+      url: `${LARK_API_BASE}${route}`,
+      method: options.method || "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json; charset=utf-8"
+      },
+      body: options.body ? JSON.stringify(options.body) : void 0,
+      throw: false
+    });
+    const data = resp.json || {};
+    if (data.code === 99991663 && options.refreshToken !== true) {
+      return await this.larkApi(route, Object.assign({}, options, { refreshToken: true }));
+    }
+    if (resp.status >= 400 || data.code !== 0) {
+      throw new Error(`飞书接口失败 ${route}：${data.msg || data.code || resp.status}`);
+    }
+    return data.data || {};
+  }
+  larkMessagePlainText(msg) {
+    let body = {};
+    try {
+      body = JSON.parse(msg.body?.content || "{}");
+    } catch (error) {
+      return "";
+    }
+    if (msg.msg_type === "text") return (body.text || "").trim();
+    if (msg.msg_type === "post") {
+      const parts = [];
+      if (body.title) parts.push(body.title);
+      for (const para of body.content || []) {
+        const seg = (para || []).filter((n) => n.tag === "text" || n.tag === "a").map((n) => n.text || "").join("");
+        if (seg.trim()) parts.push(seg.trim());
+      }
+      return parts.join("\n").trim();
+    }
+    return "";
+  }
+  async larkDownloadImage(msg) {
+    const cfg = this.larkQuick();
+    let body = {};
+    try {
+      body = JSON.parse(msg.body?.content || "{}");
+    } catch (error) {
+      return "";
+    }
+    const key = body.image_key;
+    if (!key) return "";
+    const token = await this.larkTenantToken();
+    const resp = await this.larkHttp({
+      url: `${LARK_API_BASE}/im/v1/messages/${encodeURIComponent(msg.message_id)}/resources/${encodeURIComponent(key)}?type=image`,
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+      throw: false
+    });
+    if (resp.status >= 400) throw new Error(`飞书图片下载失败：${resp.status}`);
+    const folder = "ACT/+/_storage/attachments/lark";
+    const parts = folder.split("/");
+    let cur = "";
+    for (const part of parts) {
+      cur = cur ? `${cur}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(cur)) {
+        try {
+          await this.app.vault.createFolder(cur);
+        } catch (error) {
+          if (!this.app.vault.getAbstractFileByPath(cur)) throw error;
+        }
+      }
+    }
+    const path = `${folder}/${msg.message_id}.png`;
+    if (!this.app.vault.getAbstractFileByPath(path)) {
+      await this.app.vault.createBinary(path, resp.arrayBuffer);
+    }
+    return path;
+  }
+  async ensureDailyForLark(dateStr) {
+    const existing = this.findDailyFileByDate(dateStr);
+    if (existing) return existing;
+    const path = getDailyPath(this.F.daily, new Date(`${dateStr}T12:00:00`));
+    const dir = path.slice(0, path.lastIndexOf("/"));
+    const parts = dir.split("/");
+    let cur = "";
+    for (const part of parts) {
+      cur = cur ? `${cur}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(cur)) {
+        try {
+          await this.app.vault.createFolder(cur);
+        } catch (error) {
+          if (!this.app.vault.getAbstractFileByPath(cur)) throw error;
+        }
+      }
+    }
+    const template = await this.getDailyTemplate();
+    return await this.app.vault.create(path, template);
+  }
+  appendLarkEntriesToDaily(dateStr, entries, content) {
+    const { lines, map } = this.splitDailySections(content);
+    const byTarget = { process: [], tomorrow: [] };
+    let inserted = 0;
+    for (const entry of entries) {
+      if (content.includes(`lark:${entry.id}`)) continue;
+      byTarget[entry.target === "tomorrow" ? "tomorrow" : "process"].push(entry);
+      inserted++;
+    }
+    if (!inserted) return { content, inserted: 0 };
+    // 明日计划在过程区之后，先插后面可避免索引失效
+    for (const target of ["tomorrow", "process"]) {
+      const list = byTarget[target];
+      if (!list.length) continue;
+      let sec = map[target];
+      if (!sec) sec = map.process;
+      if (!sec) return { content, inserted: 0 };
+      if (target === "tomorrow") {
+        for (let i = sec.end - 1; i > sec.start; i--) {
+          if (lines[i].trim() === "-") {
+            lines.splice(i, 1);
+            sec.end--;
           }
         }
-        if (bucketIdx >= 0) {
-          let insertAt = bucketIdx + 1;
-          while (insertAt < doneSectionLines.length && doneSectionLines[insertAt].trim() === "") insertAt++;
-          doneSectionLines.splice(insertAt, 0, line);
+      }
+      const blocks = [];
+      list.forEach((entry, idx) => {
+        if (idx) blocks.push("");
+        blocks.push(...entry.lines);
+      });
+      let at = sec.end;
+      while (at > sec.start + 1 && lines[at - 1].trim() === "") at--;
+      lines.splice(at, 0, "", ...blocks, "");
+    }
+    return { content: lines.join("\n"), inserted };
+  }
+  // 优先走本机 lark-cli（密钥在系统安全存储，插件不接触）；不可用时回退到直接 OpenAPI
+  larkCliCandidates() {
+    const cfg = this.larkQuick();
+    const cands = [];
+    if (cfg.cliPath) cands.push(cfg.cliPath);
+    try {
+      const fs = require("fs");
+      const os = require("os");
+      const path = require("path");
+      const base = path.join(os.homedir(), ".trae-cn", "plugins", "trae-remote-official", "lark");
+      const versions = fs.readdirSync(base).sort().reverse();
+      for (const v of versions) {
+        const p = path.join(base, v, "bin", "lark-cli.exe");
+        if (fs.existsSync(p)) cands.push(p);
+      }
+    } catch (error) {
+    }
+    cands.push("lark-cli");
+    return cands;
+  }
+  async larkCliJson(args) {
+    const { execFile } = require("child_process");
+    const run = (bin) => new Promise((resolve, reject) => {
+      execFile(bin, args, { windowsHide: true, shell: bin === "lark-cli", maxBuffer: 16 * 1024 * 1024 }, (err, out, errOut) => {
+        if (err) {
+          err.stderr = errOut;
+          return reject(err);
+        }
+        resolve(out);
+      });
+    });
+    let lastError = null;
+    for (const bin of this.larkCliCandidates()) {
+      let stdout;
+      try {
+        stdout = await run(bin);
+      } catch (error) {
+        lastError = error;
+        if (error && error.code === "ENOENT") continue;
+        break;
+      }
+      const start = stdout.indexOf("{");
+      if (start < 0) throw new Error("lark-cli 输出异常");
+      const parsed = JSON.parse(stdout.slice(start));
+      if (parsed.ok === false) throw new Error(parsed.error?.message || "lark-cli 调用失败");
+      return parsed;
+    }
+    throw new Error(`无法执行 lark-cli：${lastError ? lastError.message : "未找到可执行文件"}`);
+  }
+  larkTimestampToDate(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return /* @__PURE__ */ new Date(NaN);
+    // 飞书 OpenAPI 返回毫秒，lark-cli 可能返回秒或日期字符串
+    return new Date(n > 1e11 ? n : n * 1e3);
+  }
+  larkParseCliTime(value) {
+    if (value == null) return /* @__PURE__ */ new Date(NaN);
+    if (/^\d+$/.test(String(value))) return this.larkTimestampToDate(value);
+    return new Date(String(value).replace(" ", "T"));
+  }
+  async larkCollectViaCli() {
+    const cfg = this.larkQuick();
+    const data = await this.larkCliJson([
+      "im", "+chat-messages-list", "--chat-id", cfg.chatId, "--as", "bot",
+      "--format", "json", "--no-reactions", "--page-all", "--page-limit", "4"
+    ]);
+    const msgs = data.data?.messages || [];
+    return msgs.map((m) => ({
+      source: "cli",
+      id: m.message_id,
+      raw: m,
+      senderType: m.msg_type === "system" ? "system" : m.sender?.sender_type || "user",
+      when: this.larkParseCliTime(m.create_time),
+      msgType: m.msg_type,
+      text: m.msg_type === "text" || m.msg_type === "post" ? String(m.content || "") : m.content ? String(m.content) : `（${m.msg_type || "未知"} 消息，请到飞书查看）`
+    }));
+  }
+  async larkCollectViaApi() {
+    const cfg = this.larkQuick();
+    const items = [];
+    let pageToken = "";
+    for (let page = 0; page < LARK_MAX_PAGES; page++) {
+      const qs = new URLSearchParams({
+        container_id_type: "chat",
+        container_id: cfg.chatId,
+        sort_type: "ByCreateTimeAsc",
+        page_size: "50"
+      });
+      if (pageToken) qs.set("page_token", pageToken);
+      const data = await this.larkApi(`/im/v1/messages?${qs.toString()}`);
+      items.push(...data.items || []);
+      if (!data.has_more || !data.page_token) break;
+      pageToken = data.page_token;
+    }
+    return items.map((msg) => ({
+      source: "api",
+      id: msg.message_id,
+      raw: msg,
+      senderType: msg.msg_type === "system" ? "system" : msg.sender?.sender_type || "",
+      when: this.larkTimestampToDate(msg.create_time),
+      msgType: msg.msg_type,
+      text: null
+    }));
+  }
+  async larkCollectEntries() {
+    const cfg = this.larkQuick();
+    // 填了 App Secret 就优先直连；否则优先 lark-cli，另一通道兜底
+    const order = cfg.appSecret ? ["api", "cli"] : ["cli", "api"];
+    let firstError = null;
+    for (const channel of order) {
+      try {
+        return channel === "api" ? await this.larkCollectViaApi() : await this.larkCollectViaCli();
+      } catch (error) {
+        console.error(`[ACT] 飞书快记 ${channel} 通道失败`, error);
+        if (!firstError) firstError = error;
+        else {
+          throw new Error(`${order[0]} 通道失败：${firstError instanceof Error ? firstError.message : String(firstError)}；备用通道也失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    }
+    throw new Error("飞书消息拉取失败");
+  }
+  async syncLarkQuickCapture(options = {}) {
+    const cfg = this.larkQuick();
+    if (!cfg.appId || !cfg.chatId) {
+      return { ok: false, imported: 0, reason: "unconfigured" };
+    }
+    const result = { ok: true, imported: 0, skipped: 0, dates: [], errors: [] };
+    const entries = await this.larkCollectEntries();
+    const pending = [];
+    for (const entry of entries) {
+      if (!entry.id || cfg.imported[entry.id]) continue;
+      if (entry.senderType !== "user") continue;
+      if (!entry.when || Number.isNaN(entry.when.getTime())) continue;
+      pending.push(entry);
+    }
+    for (const entry of pending) {
+      const msg = entry.raw;
+      const when = entry.when;
+      const dateStr = formatDateOnly(when);
+      const timeStr = formatTime(when);
+      const marker = `<!-- lark:${entry.id} -->`;
+      const lines = [];
+      let target = "process";
+      try {
+        if (entry.source === "api" && entry.msgType === "image") {
+          const path = await this.larkDownloadImage(msg);
+          lines.push(`> [${timeStr}] 💬 手机图片 ${marker}`);
+          if (path) lines.push(`> ![[${path}]]`);
         } else {
-          doneSectionLines.push(`### ${bucket}`, line, "");
+          const text = entry.source === "cli" ? entry.text : this.larkMessagePlainText(msg);
+          if (!text) {
+            lines.push(`> [${timeStr}] 💬 （${entry.msgType || "未知"} 消息，请到飞书查看）${marker}`);
+          } else {
+            // 以「明天/明日/明早」开头的快记 = 明日计划，其余 = 当天过程事实
+            const planMatch = text.trim().match(/^(?:明天|明日|明早)\s*/);
+            const planBody = planMatch ? text.trim().slice(planMatch[0].length).trim() : "";
+            if (planBody) {
+              target = "tomorrow";
+              const rows = planBody.split("\n");
+              lines.push(`- ${rows[0]} ${marker}`);
+              for (const row of rows.slice(1)) lines.push(`  ${row}`);
+            } else {
+              const rows = text.split("\n");
+              lines.push(`> [${timeStr}] 💬 ${rows[0]} ${marker}`);
+              for (const row of rows.slice(1)) lines.push(`> ${row}`);
+            }
+          }
         }
+        const file = await this.ensureDailyForLark(dateStr);
+        const content = await this.app.vault.read(file);
+        const appended = this.appendLarkEntriesToDaily(dateStr, [ { id: entry.id, lines, target } ], content);
+        if (appended.inserted > 0) {
+          await this.app.vault.modify(file, appended.content);
+          result.imported++;
+          if (!result.dates.includes(dateStr)) result.dates.push(dateStr);
+          cfg.imported[entry.id] = dateStr;
+          await this.saveSettings();
+          if (entry.source === "cli") {
+            void this.larkCliJson([
+              "im", "reactions", "create",
+              "--params", JSON.stringify({ message_id: entry.id }),
+              "--data", JSON.stringify({ reaction_type: { emoji_type: "DONE" } }),
+              "--as", "bot"
+            ]).catch(() => {
+            });
+          } else {
+            void this.larkApi(`/im/v1/messages/${encodeURIComponent(entry.id)}/reactions`, {
+              method: "POST",
+              body: { reaction_type: { emoji_type: "DONE" } }
+            }).catch(() => {
+            });
+          }
+        } else if (content.includes(marker)) {
+          result.skipped++;
+          cfg.imported[entry.id] = dateStr;
+          await this.saveSettings();
+        } else {
+          result.errors.push(`${entry.id}: 日报「过程」区写入失败，未标记为已导入，可重试`);
+        }
+      } catch (error) {
+        result.errors.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    const hasChange = doneSectionLines.join("\n") !== dailyContent.slice(sectionStart, sectionEnd);
-    new import_obsidian.Notice(`[ACT] hasChange=${hasChange}, newLines=${newLines.length}`);
-    if (!hasChange) return;
+    const ids = Object.keys(cfg.imported);
+    if (ids.length > 500) {
+      for (const id of ids.slice(0, ids.length - 500)) delete cfg.imported[id];
+    }
+    cfg.lastSyncAt = Date.now();
+    await this.saveSettings();
+    if (!options.silent) {
+      if (result.imported > 0) new import_obsidian.Notice(`[ACT] 飞书快记已归档 ${result.imported} 条 → ${result.dates.join("、")}`);
+      else if (result.errors.length) new import_obsidian.Notice(`[ACT] 飞书快记有 ${result.errors.length} 条失败，详见控制台`);
+      else new import_obsidian.Notice("[ACT] 飞书快记无新消息");
+    }
+    if (result.errors.length) console.error("[ACT] 飞书快记同步失败明细", result.errors);
+    return result;
+  }
+  // v3.2：任务行紧随其后的独立附件行（![[...]] / ![](…)，中间不留空行），跨天延续时随任务带走
+  collectFollowingEmbeds(lines, fromIdx, endIdx) {
+    const embeds = [];
+    for (let i = fromIdx + 1; i < endIdx; i++) {
+      const t = lines[i].trim();
+      if (/^!\[\[[^\]]+\]\]$/.test(t) || /^!\[[^\]]*\]\([^)]+\)$/.test(t)) {
+        embeds.push(t);
+        continue;
+      }
+      break;
+    }
+    return embeds;
+  }
+  collectOpenProcessBlocks(content) {
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    if (!proc) return [];
+    const blocks = [];
+    const headers = this.parseProcessHeaderRows(lines, proc);
+    for (const h of headers) {
+      if (h.checked) continue;
+      // v2.0.6：剥离 v1.x 遗留徽章 emoji（🟣🟡等），不让它随 ⏭ 永远滚动
+      const raw = h.rest.trim().replace(/^[⏭\s]+/, "").replace(/[🟣🟡🟠🔴⚪🟢]/g, "").replace(/\s{2,}/g, " ").trim();
+      if (!raw || raw === "（暂无）") continue;
+      // v2.0.2：//取消 //闭环 = 任务已结束，不滚动（留在当日作历史，进周报对应区）
+      if (this.isCancelled(raw) || this.isClosed(raw)) continue;
+      // v3.0：跨天只延续标题，子任务与笔记留在原日报；v3.2 仅追加紧贴任务的独立附件行
+      blocks.push({ text: h.text, raw, embeds: this.collectFollowingEmbeds(lines, h.lineIdx, proc.end) });
+    }
+    return blocks;
+  }
+  insertFrontmatterLine(content, key, value) {
+    const lines = content.split("\n");
+    if (lines[0] !== "---") {
+      return ["---", `${key}: ${value}`, "---", ...lines].join("\n");
+    }
+    for (let i = 1; i < Math.min(lines.length, 40); i++) {
+      if (lines[i] === "---") {
+        lines.splice(i, 0, `${key}: ${value}`);
+        return lines.join("\n");
+      }
+    }
+    return content;
+  }
+  // 播种：建报时把源区未完任务一次性播种进过程区；frontmatter process-seeded 幂等护栏
+  async seedProcessArea(dailyFile) {
+    const dateKey = this.dailyDateKey(dailyFile);
+    if (!dateKey || this.isFrozenDate(dateKey)) return 0;
+    let content;
+    try {
+      content = await this.app.vault.read(dailyFile);
+    } catch (error) {
+      return 0;
+    }
+    if (/^process-seeded:/m.test(content)) return 0;
+    if (!/^##\s+过程/m.test(content)) return 0;
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    // 过程区已有用户块 → 不播种（只补标记），绝不覆盖用户输入
+    const hasBlock = lines.slice(proc.start + 1, proc.end).some((l) => /^(?:[-*]|\d+\.)\s+\[[ xX]\]/.test(l) || /^\*\*.+\*\*/.test(l));
+    const tasks = this.parseDailyTaskLines(content);
+    const liveSources = tasks.filter((t2) => t2.indent === 0 && t2.text && !t2.checked && !this.isTemplatePlaceholder(t2.text) && ["plan", "temp", "open"].indexOf(t2.section) >= 0);
+    const dedup = /* @__PURE__ */ new Map();
+    for (const s of liveSources) if (!dedup.has(s.text)) dedup.set(s.text, s);
+    const ordered = this.orderSourcesByFrom([...dedup.values()]);
+    // v2.0.4 持续跟进区：⏭（滚过夜）块统一睡到分组小节下，当天新块在其上方
+    // v3.1：阻塞块（//等X）收进「### ⏸ 等外部」，其余滚过夜块进「### ⏭ 持续跟进」
+    // v3.2：只有昨天就已在滚动的块才进「⏭ 持续跟进」；首次滚过夜的块留在当天区
+    const isCarried = (s) => /⏭/.test(s.rawText || "");
+    const fresh = ordered.filter((s) => !isCarried(s));
+    const carried = ordered.filter(isCarried);
+    const rollingTexts = /* @__PURE__ */ new Set();
+    const prevFile = await this.findPreviousDailyFile(dailyFile.basename);
+    if (prevFile) {
+      let prevContent = "";
+      try {
+        prevContent = await this.app.vault.read(prevFile);
+      } catch (error) {
+        prevContent = "";
+      }
+      for (const t2 of this.parseDailyTaskLines(prevContent)) {
+        if (/^⏭/.test((t2.rawText || "").trim())) rollingTexts.add(t2.text);
+      }
+    }
+    const carriedBlocked = carried.filter((s) => this.isBlocked(s.rawText || ""));
+    const carriedNormal = carried.filter((s) => !this.isBlocked(s.rawText || "") && rollingTexts.has(s.text));
+    const carriedFirstDay = carried.filter((s) => !this.isBlocked(s.rawText || "") && !rollingTexts.has(s.text));
+    const blocks = [];
+    // v3.0：播种只带任务标题（含行内标签），子任务与过程笔记留在原日报
+    const pushSrc = (src) => {
+      blocks.push(`- [ ] ${src.rawText.trim()}`, "");
+    };
+    const pushGroup = (title, list) => {
+      if (list.length === 0) return;
+      while (blocks.length && blocks[blocks.length - 1] === "") blocks.pop();
+      blocks.push("", `### ${title}`, "");
+      for (const src of list) pushSrc(src);
+    };
+    for (const src of fresh) pushSrc(src);
+    for (const src of carriedFirstDay) pushSrc(src);
+    pushGroup("⏸ 等外部", carriedBlocked);
+    pushGroup("⏭ 持续跟进", carriedNormal);
+    let next = content;
+    if (!hasBlock && blocks.length > 0) {
+      let insertAt = proc.start + 1;
+      while (insertAt < proc.end) {
+        const l = lines[insertAt];
+        if (l.trim() === "") {
+          insertAt++;
+          continue;
+        }
+        if (l.trim() === "---") break;
+        if (/^(?:[-*]|\d+\.)\s+\[[ xX]\]/.test(l) || /^\*\*.+\*\*/.test(l)) break;
+        insertAt++;
+      }
+      if (insertAt > proc.end) insertAt = proc.end;
+      const nextLines = [...lines.slice(0, insertAt), ...blocks, ...lines.slice(insertAt)];
+      next = nextLines.join("\n");
+    }
+    next = this.insertFrontmatterLine(next, "process-seeded", dateKey);
+    if (next !== content) {
+      this.dailyCheckSyncing = true;
+      try {
+        await this.app.vault.modify(dailyFile, next);
+      } finally {
+        this.dailyCheckSyncing = false;
+      }
+    }
+    return hasBlock || blocks.length === 0 ? 0 : ordered.length;
+  }
+  // v2.0.2 计划新增窄同步：计划/临时/未解决新写的任务 → 过程区尾部追加对应块
+  // 仅追加（append-only），永不改写/删除已有内容；与既有块同名或互为包含的跳过（防改名产生重复）
+  async appendNewPlanBlocks(dailyFile) {
+    const dateKey = this.dailyDateKey(dailyFile);
+    if (!dateKey || this.isFrozenDate(dateKey)) return 0;
+    let content;
+    try {
+      content = await this.app.vault.read(dailyFile);
+    } catch (error) {
+      return 0;
+    }
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    if (!proc) return 0;
+    const tasks = this.parseDailyTaskLines(content);
+    const headerRows = this.parseProcessHeaderRows(lines, proc);
+    const blockTexts = headerRows.map((r) => r.text);
+    const matchesBlock = (text) => blockTexts.some((b) => {
+      if (b === text) return true;
+      const shorter = b.length < text.length ? b : text;
+      if (shorter.length < 4) return false;
+      return b.includes(text) || text.includes(b);
+    });
+    const additions = [];
+    for (const t of tasks) {
+      if (t.indent > 0 || t.checked || !t.text) continue;
+      if (["plan", "temp", "open"].indexOf(t.section) < 0) continue;
+      if (this.isTemplatePlaceholder(t.text)) continue;
+      if (matchesBlock(t.text)) continue;
+      blockTexts.push(t.text);
+      additions.push(t);
+    }
+    if (additions.length === 0) return 0;
+    // v2.0.4 插入点：优先分组小节（⏸ 等外部 / ⏭ 持续跟进）之前（新任务区）；无分组则过程区末尾第一个分隔线之前
+    let insertAt = -1;
+    for (let i = proc.start + 1; i < proc.end; i++) {
+      if (/^###\s*(?:⏭?\s*持续跟进|⏸\s*等外部)/.test(lines[i])) {
+        insertAt = i;
+        break;
+      }
+    }
+    if (insertAt < 0) {
+      insertAt = proc.end;
+      let placed = false;
+      for (let i = proc.end - 1; i > proc.start; i--) {
+        const t2 = lines[i].trim();
+        if (t2 === "") continue;
+        if (t2 === "---") {
+          insertAt = i;
+          placed = true;
+          continue;
+        }
+        if (!placed) insertAt = i + 1;
+        break;
+      }
+    }
+    const blockLines = [...additions.map((t) => `- [ ] ${t.rawText.trim()}`), ""];
+    if (insertAt > proc.start + 1 && lines[insertAt - 1].trim() !== "") blockLines.unshift("");
+    const nextLines = [...lines.slice(0, insertAt), ...blockLines, ...lines.slice(insertAt)];
+    const next = nextLines.join("\n");
+    if (next === content) return 0;
     this.dailyCheckSyncing = true;
     try {
-      const newContent = dailyContent.slice(0, sectionStart) + "\n" + doneSectionLines.join("\n") + dailyContent.slice(sectionEnd);
-      await this.app.vault.modify(dailyFile, newContent);
-      new import_obsidian.Notice("[ACT] daily file updated, syncing to weekly...");
-      await this.syncActionCompletedToWeekly();
-    } catch (error) {
-      new import_obsidian.Notice(`[ACT] sync failed: ${error.message}`);
+      await this.app.vault.modify(dailyFile, next);
     } finally {
       this.dailyCheckSyncing = false;
     }
+    return additions.length;
+  }
+  // 完成态窄写：对比快照发现过程区块头勾选翻转 → 块头/源区行/周报三处单行同步
+  async applyCompletionState(dailyFile, options = {}) {
+    const dateKey = this.dailyDateKey(dailyFile);
+    if (!dateKey) return;
+    let content;
+    try {
+      content = await this.app.vault.read(dailyFile);
+    } catch (error) {
+      return;
+    }
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    const headers = proc ? this.parseProcessHeaderRows(lines, proc) : [];
+    const current = /* @__PURE__ */ new Map();
+    for (const h of headers) current.set(h.text, h);
+    const prev = this.dailyProcessSnap ? this.dailyProcessSnap.get(dailyFile.path) : void 0;
+    if (this.dailyProcessSnap) this.dailyProcessSnap.set(dailyFile.path, new Set([...current.values()].filter((h) => h.checked).map((h) => h.text)));
+    if (prev === void 0) return; // 首次见到该文件：仅记录基线，不写
+    // v2.0.7：历史日报（< 2026-09-23）开放「完成态窄写」——勾选/取消块头照常划线+✅；
+    // 周报聚合（appendCompletionToWeekly/removeCompletionFromWeekly）仍按日期冻结，旧周报不被自动写入
+    const frozen = this.isFrozenDate(dateKey);
+    const newlyDone = [...current.values()].filter((h) => h.checked && !prev.has(h.text));
+    const newlyUndone = [...current.values()].filter((h) => !h.checked && prev.has(h.text));
+    if (newlyDone.length === 0 && newlyUndone.length === 0) return;
+    const tasks = this.parseDailyTaskLines(content);
+    const todayStr = dateKey; // v2.0.7：完成日期 = 日报自身日期（在历史日报里补勾应记当天）
+    const nextLines = lines.slice();
+    const weeklyAppend = [];
+    const weeklyRemove = [];
+    for (const row of newlyDone) {
+      const hm = nextLines[row.lineIdx].match(/^((?:[-*]|\d+\.)\s+\[[xX]\]\s*)(.*)$/);
+      if (hm) nextLines[row.lineIdx] = hm[1] + this.wrapStrike(hm[2]) + ` ✅${todayStr}`;
+      const src = tasks.find((s) => ["focus", "plan", "temp", "open"].indexOf(s.section) >= 0 && s.indent === 0 && s.text === row.text && !s.checked);
+      if (src) {
+        const sm = nextLines[src.lineIdx].match(/^(\s*(?:[-*]|\d+\.)\s+)(.*)$/);
+        if (sm) nextLines[src.lineIdx] = sm[1] + this.wrapStrike(sm[2]) + ` ✅${todayStr}`;
+      }
+      // v2.0.6：桶取自源任务（含行内 #标签）；无源时用块自身标签——修复临时事项 #工作 落错桶
+      const bucket = src ? this.resolveTaskBucket(src, tasks) : this.resolveTaskBucket({ section: "process", text: row.text, tags: this.cleanTaskText(row.rest).tags, bucket: null, indent: 0 }, tasks);
+      weeklyAppend.push({ text: row.text, bucket });
+    }
+    for (const row of newlyUndone) {
+      const hm = nextLines[row.lineIdx].match(/^((?:[-*]|\d+\.)\s+\[[ ]\]\s*)(.*)$/);
+      if (hm) nextLines[row.lineIdx] = hm[1] + this.unwrapStrike(hm[2]).replace(/\s*✅\s*\d{4}-\d{2}-\d{2}\s*$/, "").trim();
+      const src = tasks.find((s) => ["focus", "plan", "temp", "open"].indexOf(s.section) >= 0 && s.indent === 0 && s.text === row.text);
+      if (src) {
+        const sm = nextLines[src.lineIdx].match(/^(\s*(?:[-*]|\d+\.)\s+)(.*)$/);
+        if (sm) {
+          const body = this.unwrapStrike(sm[2]).replace(/\s*✅\s*\d{4}-\d{2}-\d{2}\s*$/, "").trim();
+          nextLines[src.lineIdx] = sm[1] + body;
+        }
+      }
+      weeklyRemove.push(row.text);
+    }
+    const nextContent = nextLines.join("\n");
+    if (nextContent !== content) {
+      this.dailyCheckSyncing = true;
+      try {
+        await this.app.vault.modify(dailyFile, nextContent);
+      } finally {
+        this.dailyCheckSyncing = false;
+      }
+    }
+    if (weeklyAppend.length && !frozen) {
+      await this.appendCompletionToWeekly(dateKey, weeklyAppend.map((w) => ({ ...w, noteBasename: dailyFile.basename })));
+      await this.syncFocusCheckins(dailyFile);
+    }
+    if (!frozen) {
+      for (const text of weeklyRemove) {
+        await this.removeCompletionFromWeekly(dateKey, dailyFile.basename, text);
+      }
+    } else if (newlyDone.length || newlyUndone.length) {
+      console.warn(`[ACT] ${dateKey} 为历史日报：已按窄写更新完成态（划线/✅），周报保持冻结未写入`);
+    }
+    // 用户手动勾选完成后，可选补一句结果/证据；批量同步与测试不弹窗
+    let outcomeChanged = false;
+    if (options.promptResult && newlyDone.length) {
+      for (const row of newlyDone) {
+        const result = await this.promptCompletionResult(dailyFile, row.text, content);
+        if (result) outcomeChanged = await this.appendCompletionResult(dailyFile, row.text, result.text, result.evidence) || outcomeChanged;
+      }
+    }
+    if (!frozen && outcomeChanged) await this.refreshWeeklyDetailsForDate(dateKey);
+    if (!frozen && (weeklyAppend.length || weeklyRemove.length || outcomeChanged)) {
+      await this.refreshMonthlySummaryForDate(dateKey).catch((e) => console.warn("[ACT] 月报素材刷新失败", e));
+    }
+  }
+  promptCompletionResult(dailyFile, taskText, content) {
+    const evidence = this.dailyEvidenceCandidates(content);
+    const selected = this.collectTaskEvidence(content, taskText);
+    return new Promise((resolve) => {
+      const modal = new CompletionResultModal(this.app, taskText, resolve, evidence, selected);
+      modal.open();
+    });
+  }
+  dailyEvidenceCandidates(content) {
+    const found = /* @__PURE__ */ new Set();
+    const add = (value) => {
+      let path = String(value || "").trim();
+      if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path)) return;
+      try { path = decodeURIComponent(path); } catch (error) { /* 保留原路径 */ }
+      if (/\.(?:png|jpe?g|gif|webp|bmp|svg|pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv|txt|mp4)$/i.test(path)) found.add(path);
+    };
+    let match;
+    const wikiRe = /!?\[\[([^\[\]|#]+?)(?:\|[^\[\]]*)?\]\]/g;
+    while ((match = wikiRe.exec(content))) add(match[1]);
+    const markdownRe = /!?\[[^\]]*\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+[^)]*)?\)/g;
+    while ((match = markdownRe.exec(content))) add(match[1] || match[2]);
+    return [...found];
+  }
+  collectTaskEvidence(content, taskText) {
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    if (!proc) return [];
+    const headers = this.parseProcessHeaderRows(lines, proc);
+    let index = headers.findIndex((h) => h.text === taskText && h.checked);
+    if (index < 0) index = headers.findIndex((h) => h.text === taskText);
+    if (index < 0) return [];
+    const end = index + 1 < headers.length ? headers[index + 1].lineIdx : proc.end;
+    return this.dailyEvidenceCandidates(lines.slice(headers[index].lineIdx + 1, end).join("\n"));
+  }
+  formatEvidenceLink(path) {
+    return /\.(?:png|jpe?g|gif|webp|bmp|svg)$/i.test(path) ? `![[${path}]]` : `[[${path}]]`;
+  }
+  async appendCompletionResult(dailyFile, taskText, result, evidence = []) {
+    const text = String(result || "").trim();
+    const resultLines = text ? text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) : [];
+    const links = [...new Set(evidence)].map((item) => this.formatEvidenceLink(item));
+    if (!resultLines.length && !links.length) return false;
+    const content = await this.app.vault.read(dailyFile);
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    if (!proc) return false;
+    const headers = this.parseProcessHeaderRows(lines, proc);
+    let rowIndex = headers.findIndex((h) => h.text === taskText && h.checked);
+    if (rowIndex < 0) rowIndex = headers.findIndex((h) => h.text === taskText);
+    if (rowIndex < 0) return false;
+    const row = headers[rowIndex];
+    const blockEnd = rowIndex + 1 < headers.length ? headers[rowIndex + 1].lineIdx : proc.end;
+    const blockLines = lines.slice(row.lineIdx + 1, blockEnd);
+    const existingResults = [];
+    for (let i = 0; i < blockLines.length; i++) {
+      const match = blockLines[i].match(/^> \[[^\]]+\] 结果：(.*)$/);
+      if (!match) continue;
+      const parts = [match[1]];
+      for (let j = i + 1; j < blockLines.length && /^> /.test(blockLines[j]) && !/^> (?:\[[^\]]+\]|证据：)/.test(blockLines[j]); j++) {
+        parts.push(blockLines[j].replace(/^> /, ""));
+      }
+      existingResults.push(parts.join("\n"));
+    }
+    const resultExists = resultLines.length > 0 && existingResults.includes(resultLines.join("\n"));
+    const evidenceLines = blockLines.filter((line) => line.startsWith("> 证据："));
+    const missingLinks = links.filter((link) => !evidenceLines.some((line) => line.includes(link)));
+    const additions = [];
+    if (resultLines.length && !resultExists) {
+      additions.push(`> [${formatTime(/* @__PURE__ */ new Date())}] 结果：${resultLines[0]}`);
+      additions.push(...resultLines.slice(1).map((line) => `> ${line}`));
+    }
+    if (missingLinks.length) additions.push(`> 证据：${missingLinks.join("、")}`);
+    if (!additions.length) return false;
+    lines.splice(row.lineIdx + 1, 0, ...additions);
+    await this.app.vault.modify(dailyFile, lines.join("\n"));
+    return true;
+  }
+  async insertCommonTaskTemplate(templateId, date = /* @__PURE__ */ new Date()) {
+    const tpl = COMMON_TASK_TEMPLATES.find((item) => item.id === templateId);
+    if (!tpl) return 0;
+    const dateStr = formatDateOnly(date);
+    const file = this.findDailyFileByDate(dateStr);
+    if (!file) {
+      new import_obsidian.Notice("[ACT] 今日日报不存在，请先初始化今日日报");
+      return 0;
+    }
+    const content = await this.app.vault.read(file);
+    const steps = tpl.steps.filter((step) => !content.includes(step));
+    if (!steps.length) {
+      new import_obsidian.Notice(`[ACT]「${tpl.name}」的步骤均已在日报中，无需重复插入`);
+      return 0;
+    }
+    const { lines, map } = this.splitDailySections(content);
+    const plan = map.plan;
+    if (!plan) return 0;
+    let planEnd = plan.end;
+    for (let i = planEnd - 1; i > plan.start; i--) {
+      if (lines[i].trim() === "-") {
+        lines.splice(i, 1);
+        planEnd--;
+      }
+    }
+    let insertAt = planEnd;
+    for (let i = planEnd - 1; i > plan.start; i--) {
+      const text = lines[i].trim();
+      if (text === "" || /^-{3,}$/.test(text)) continue;
+      insertAt = i + 1;
+      break;
+    }
+    const rows = steps.map((step) => `- ${step}`);
+    const needGap = insertAt > 0 && lines[insertAt - 1].trim() !== "";
+    lines.splice(insertAt, 0, ...(needGap ? [""] : []), ...rows);
+    await this.app.vault.modify(file, lines.join("\n"));
+    await this.appendNewPlanBlocks(file);
+    new import_obsidian.Notice(`[ACT] 已插入「${tpl.name}」${steps.length} 步到今日计划`);
+    return steps.length;
+  }
+  collectDailyFiles() {
+    const folder = this.app.vault.getAbstractFileByPath(this.F.daily);
+    const files = [];
+    if (!(folder instanceof import_obsidian.TFolder)) return files;
+    const walk = (f) => {
+      for (const child of f.children) {
+        if (child instanceof import_obsidian.TFolder) walk(child);
+        else if (child instanceof import_obsidian.TFile && child.extension === "md" && /^\d{4}-\d{2}-\d{2}$/.test(child.basename)) files.push(child);
+      }
+    };
+    walk(folder);
+    return files;
+  }
+  findDailyFileByDate(dateKey) {
+    const direct = this.app.vault.getAbstractFileByPath(`${this.F.daily}/${dateKey.slice(0, 4)}/${dateKey.slice(5, 7)}/${dateKey}.md`);
+    if (direct instanceof import_obsidian.TFile) return direct;
+    return this.collectDailyFiles().find((f) => f.basename === dateKey) || null;
+  }
+  async findPreviousDailyFile(todayStr) {
+    let best = null;
+    for (const f of this.collectDailyFiles()) {
+      if (f.basename < todayStr && (!best || f.basename > best.basename)) best = f;
+    }
+    return best;
+  }
+  // v3.1 首次出现日期：该任务文本在历史日报中最早出现的日期（< beforeDateKey）
+  async findFirstSeenDate(text, beforeDateKey) {
+    const target = this.stripWaitSuffix(text);
+    if (!target) return null;
+    const files = this.collectDailyFiles().filter((f) => f.basename < beforeDateKey).sort((a, b) => a.basename.localeCompare(b.basename));
+    for (const f of files) {
+      let c;
+      try {
+        c = await this.app.vault.read(f);
+      } catch (error) {
+        continue;
+      }
+      const hit = this.parseDailyTaskLines(c).some((t) => t.text && this.stripWaitSuffix(t.text) === target);
+      if (hit) return f.basename;
+    }
+    return null;
+  }
+  // 新日报初始化：明日计划快照 + 未完成计划 ⏭ 滚动 + 未解决问题跨天延续
+  async initDailyFromPrevious(dailyFile) {
+    const dateKey = (dailyFile.basename.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
+    if (!dateKey) return false;
+    let content;
+    try {
+      content = await this.app.vault.read(dailyFile);
+    } catch (error) {
+      return false;
+    }
+    if (!/^##\s+(?:当日|今日)计划/m.test(content)) return false;
+    if (/^carry-in:\s*true/m.test(content)) return false;
+    if (this.isFrozenDate(dateKey)) return false;
+    const carry = { "工作": [], "学习": [], "其它": [] };
+    const carryRows = [];
+    const openItems = [];
+    const prev = await this.findPreviousDailyFile(dailyFile.basename);
+    if (prev) {
+      const prevContent = await this.app.vault.read(prev);
+      const tasks = this.parseDailyTaskLines(prevContent);
+      for (const t of tasks) {
+        if (t.section === "tomorrow" && t.indent === 0 && t.text) {
+          const bucket = t.bucket || "工作";
+          const row = this.stripCarryMarks(t.rawText || t.text);
+          // v3.2：紧贴任务的附件行随任务一起带入
+          const full = t.embeds && t.embeds.length ? `${row}\n${t.embeds.join("\n")}` : row;
+          carry[bucket].push(full);
+          carryRows.push(full);
+        }
+      }
+      const carriedTexts = /* @__PURE__ */ new Set();
+      for (const t of tasks) if (t.section === "tomorrow" && t.indent === 0 && t.text) carriedTexts.add(t.text);
+      // v2.0：滚动真源 = 昨日过程区未完块（含用户在过程区新增的任务）；计划区行不再滚动
+      const seen = /* @__PURE__ */ new Set();
+      for (const blk of this.collectOpenProcessBlocks(prevContent)) {
+        if (seen.has(blk.text) || carriedTexts.has(blk.text)) continue;
+        seen.add(blk.text);
+        const src = tasks.find((t) => t.indent === 0 && ["plan", "temp", "open"].indexOf(t.section) >= 0 && t.text === blk.text);
+        const bucket = src ? this.resolveTaskBucket(src, tasks) : "其它";
+        let row = `⏭ ${blk.raw}`;
+        // v3.1 阻塞任务：行尾追加等待天数（自首见日期起算），幂等替换旧后缀
+        if (this.isBlocked(blk.raw)) {
+          const base = this.stripWaitSuffix(blk.raw);
+          const firstSeen = await this.findFirstSeenDate(blk.text, dateKey) || prev.basename;
+          const waited = Math.max(0, this.daysBetween(firstSeen, dateKey));
+          const suffix = `（自 ${firstSeen.slice(5)}，已等 ${waited} 天）`;
+          const dm = base.match(/\s*⏰\s*\d{4}-\d{2}-\d{2}/);
+          row = dm ? `⏭ ${base.replace(dm[0], "")}${suffix}${dm[0]}` : `⏭ ${base}${suffix}`;
+        }
+        // v3.2：过程块自身 + 同文本计划行上的紧贴附件，一并带入（去重）
+        const embeds = [...new Set([...(blk.embeds || []), ...((src && src.embeds) || [])])];
+        if (embeds.length) row = `${row}\n${embeds.join("\n")}`;
+        carry[bucket].push(row);
+        carryRows.push(row);
+      }
+      for (const t of tasks) {
+        if (t.section === "open" && t.indent === 0 && !t.checked && t.text) openItems.push(t);
+      }
+    }
+    const hasCarry = carryRows.length > 0;
+    if (hasCarry) {
+      const { lines, map } = this.splitDailySections(content);
+      const plan = map.plan;
+      if (plan) {
+        const bucketRanges = {};
+        let curBucket = null;
+        for (let i = plan.start + 1; i < plan.end; i++) {
+          const bm = lines[i].match(/^###?\s+(工作|学习|其它)\s*$/);
+          if (bm) {
+            if (curBucket) bucketRanges[curBucket].end = i;
+            curBucket = bm[1];
+            bucketRanges[curBucket] = { start: i, end: plan.end };
+          }
+        }
+        if (Object.keys(bucketRanges).length === 0) {
+          // v3.0：新模板无分桶小节 → 平铺延续到「当日计划」末尾，保留行内标签
+          // v3.1：先清掉模板自带的空占位「- 」，避免延续项与空行混排
+          let planEnd = plan.end;
+          for (let i = planEnd - 1; i > plan.start; i--) {
+            if (lines[i].trim() === "-") {
+              lines.splice(i, 1);
+              planEnd--;
+            }
+          }
+          let insertAt = planEnd;
+          for (let i = planEnd - 1; i > plan.start; i--) {
+            const t = lines[i].trim();
+            if (t === "" || /^-{3,}$/.test(t)) continue;
+            insertAt = i + 1;
+            break;
+          }
+          // v3.2：延续项与上方说明/任务之间留一个空行
+          const rows = carryRows.map((t) => `- ${t}`);
+          const needGap = insertAt > 0 && lines[insertAt - 1].trim() !== "";
+          lines.splice(insertAt, 0, ...(needGap ? [""] : []), ...rows);
+          content = lines.join("\n");
+        } else {
+          const inserts = [];
+          for (const b of ["工作", "学习", "其它"]) {
+            const range = bucketRanges[b] || bucketRanges["工作"] || { start: plan.start, end: plan.end };
+            if (carry[b].length === 0) continue;
+            let insertAt = range.end;
+            for (let i = range.end - 1; i > range.start; i--) {
+              const t = lines[i].trim();
+              if (t === "" || /^-{3,}$/.test(t)) continue;
+              insertAt = i + 1;
+              break;
+            }
+            inserts.push({ at: insertAt, rows: carry[b].map((t) => `- ${t}`) });
+          }
+          inserts.sort((a, b2) => b2.at - a.at);
+          for (const ins of inserts) lines.splice(ins.at, 0, "", ...ins.rows);
+          content = lines.join("\n");
+        }
+      }
+    }
+    if (openItems.length) {
+      openItems.sort((a, b) => {
+        const rank = (t) => t.deadline && t.deadline < dateKey ? 0 : t.deadline ? 1 : 2;
+        return rank(a) - rank(b);
+      });
+      const body = openItems.map((t) => {
+        const base = this.stripCarryMarks(t.rawText || t.text);
+        return `- ${base}${t.deadline && !base.includes("⏰") ? ` ⏰${t.deadline}` : ""}`;
+      });
+      content = this.replaceSectionBody(content, "open", body.join("\n"));
+    }
+    content = content.replace(/^---\r?\n/, `---\ncarry-in: true\n`);
+    try {
+      await this.app.vault.modify(dailyFile, content);
+      await this.insertBlockedReminder(dailyFile);
+      new import_obsidian.Notice(`[ACT] 已带入昨日延续：计划 ${carry["工作"].length + carry["学习"].length + carry["其它"].length} 项，未解决 ${openItems.length} 项`);
+    } catch (error) {
+      return false;
+    }
+    return true;
+  }
+  // 外部等待超过 3 天：当日计划顶部只留一条汇总提醒，幂等刷新
+  async insertBlockedReminder(dailyFile) {
+    const dateKey = (dailyFile.basename.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
+    if (!dateKey) return;
+    let content = await this.app.vault.read(dailyFile);
+    const cleaned = content.split("\n").filter((line) => !line.startsWith("> ⏰ 等待提醒：")).join("\n");
+    const seen = /* @__PURE__ */ new Set();
+    const candidates = [];
+    for (const task of this.parseDailyTaskLines(cleaned)) {
+      if (task.checked || !task.text || seen.has(task.text)) continue;
+      if (!this.isBlocked(task.rawText || task.text)) continue;
+      seen.add(task.text);
+      const firstSeen = await this.findFirstSeenDate(task.text, dateKey);
+      if (!firstSeen) continue;
+      const waited = Math.max(0, this.daysBetween(firstSeen, dateKey));
+      if (waited >= 3) candidates.push({ task, waited });
+    }
+    content = cleaned;
+    if (candidates.length) {
+      candidates.sort((a, b) => b.waited - a.waited);
+      const top = candidates[0];
+      const display = this.stripStatusMarkers(this.stripWaitSuffix(this.stripCarryMarks(top.task.rawText || top.task.text))).replace(/^⏭\s*/, "").trim();
+      const reminder = `> ⏰ 等待提醒：${candidates.length} 项外部等待已超 3 天，最久「${display}」已等 ${top.waited} 天，今天可跟进。`;
+      const { lines, map } = this.splitDailySections(content);
+      const plan = map.plan;
+      if (plan) {
+        let at = plan.start + 1;
+        for (let i = plan.start + 1; i < plan.end; i++) {
+          if (/^\s*-\s/.test(lines[i])) {
+            at = i;
+            break;
+          }
+          at = i + 1;
+        }
+        lines.splice(at, 0, reminder, "");
+        content = lines.join("\n");
+      }
+    }
+    if (content !== await this.app.vault.read(dailyFile)) {
+      await this.app.vault.modify(dailyFile, content);
+    }
+  }
+  daysBetween(fromStr, toStr) {
+    const a = /* @__PURE__ */ new Date(`${fromStr}T12:00:00`);
+    const b = /* @__PURE__ */ new Date(`${toStr}T12:00:00`);
+    return Math.round((b.getTime() - a.getTime()) / 86400000);
+  }
+  // 周报「本周悬而未决」聚合：本周仍开放的未解决问题
+  async refreshWeeklyOpenIssuesForDate(dateKey) {
+    const date = /* @__PURE__ */ new Date(`${dateKey}T12:00:00`);
+    const weekId = formatWeekId(date);
+    const file = await this.ensureWeeklyFile(weekId);
+    const content = await this.app.vault.read(file);
+    if (!/^##\s+本周悬而未决/m.test(content)) return;
+    const monday = weekIdToDate(weekId);
+    const todayStr = formatDateOnly(/* @__PURE__ */ new Date());
+    const byText = /* @__PURE__ */ new Map();
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(monday);
+      day.setDate(monday.getDate() + d);
+      const dayStr = formatDateOnly(day);
+      const df = this.findDailyFileByDate(dayStr);
+      if (!df) continue;
+      let dc;
+      try {
+        dc = await this.app.vault.read(df);
+      } catch (error) {
+        continue;
+      }
+      const tasks = this.parseDailyTaskLines(dc);
+      for (const t of tasks) {
+        if (t.section === "open" && t.indent === 0 && !t.checked && t.text) {
+          byText.set(t.text, { text: t.text, deadline: t.deadline, from: dayStr });
+        }
+      }
+    }
+    const list = [...byText.values()].sort((a, b) => {
+      const rank = (x) => x.deadline && x.deadline < todayStr ? 0 : x.deadline ? 1 : 2;
+      if (rank(a) !== rank(b)) return rank(a) - rank(b);
+      return (a.deadline || "9999-12-31").localeCompare(b.deadline || "9999-12-31");
+    });
+    const body = list.length ? list.map((it) => {
+      const dl = it.deadline ? ` ⏰${it.deadline}` : "";
+      const overdue = it.deadline && it.deadline < todayStr ? `（逾期 ${this.daysBetween(it.deadline, todayStr)} 天）` : "";
+      return `- [ ] ${it.text}${dl}（来自 [[${it.from}]]）${overdue}`;
+    }) : ["（本周无）"];
+    const next = this.replaceSectionBody(content, "weeklyOpen", body.join("\n"));
+    if (next !== content) await this.app.vault.modify(file, next);
+  }
+  async initTodayDailyFull() {
+    await this.openOrCreateDailyByDate();
+    const todayStr = formatDateOnly(/* @__PURE__ */ new Date());
+    const file = this.findDailyFileByDate(todayStr);
+    if (!file) return;
+    await this.initDailyFromPrevious(file);
+    await this.injectFocusActionsIntoDaily(file);
+    await this.seedProcessArea(file);
+  }
+  // 月报完成项汇总：v2.0 过程区 ✅ 块 + 旧 daily-done 锚点双源采集
+  async collectMonthlyDoneItems(monthKey) {
+    const items = [];
+    for (const f of this.collectDailyFiles()) {
+      if (!f.basename.startsWith(monthKey)) continue;
+      let c;
+      try {
+        c = await this.app.vault.read(f);
+      } catch (error) {
+        continue;
+      }
+      const outcomes = this.collectCompletionOutcomes(c);
+      for (const d of this.collectDailyDoneV2(c)) {
+        items.push({ text: d.text, date: f.basename, bucket: d.bucket, file: f.basename, outcomes: outcomes.get(d.text) || [] });
+      }
+      const sec = c.match(/^#{1,6}[ \t]+完成项[^\n]*$/m);
+      if (!sec) continue;
+      const after = c.slice(sec.index);
+      const endMatch = after.slice(sec[0].length).match(/^#{1,2}[ \t]+/m);
+      const section = endMatch ? after.slice(0, sec[0].length + endMatch.index) : after;
+      const re = /^[-*]\s*\[[xX]\]\s*(.+?)\s*✅\s*(\d{4}-\d{2}-\d{2}).*?<!--\s*daily-done:(\d{4}-\d{2}-\d{2}):(工作|学习|其它):/gm;
+      let m;
+      while ((m = re.exec(section)) !== null) {
+        const text = m[1].replace(/<!--[\s\S]*?-->/g, "").trim();
+        if (text && !items.some((x) => x.file === f.basename && x.text === text)) {
+          items.push({ text, date: m[2], bucket: m[4], file: f.basename });
+        }
+      }
+    }
+    items.sort((a, b) => a.date.localeCompare(b.date));
+    return items;
+  }
+  // v3.0：月报素材跟随完成态自动重算（仅当本月文件已存在，避免提前建月报）
+  async refreshMonthlySummaryForDate(dateKey) {
+    const monthKey = String(dateKey || "").slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) return 0;
+    const [year, month] = monthKey.split("-");
+    const path = `${this.F.monthly}/${year}/${month}.md`;
+    if (!(this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian.TFile)) return 0;
+    return await this.buildMonthlySummarySection(monthKey);
+  }
+  async buildMonthlySummarySection(monthKey) {
+    const items = await this.collectMonthlyDoneItems(monthKey);
+    const weeks = [];
+    const weekMap = /* @__PURE__ */ new Map();
+    for (const it of items) {
+      const wk = formatWeekId(/* @__PURE__ */ new Date(`${it.date}T12:00:00`));
+      if (!weekMap.has(wk)) {
+        weekMap.set(wk, { "工作": [], "学习": [], "其它": [] });
+        weeks.push(wk);
+      }
+      weekMap.get(wk)[it.bucket].push(it);
+    }
+    const counts = { "工作": 0, "学习": 0, "其它": 0 };
+    const bodyLines = [];
+    for (const wk of weeks) {
+      const group = weekMap.get(wk);
+      const weekTotal = group["工作"].length + group["学习"].length + group["其它"].length;
+      bodyLines.push(`### ${wk}（${weekTotal} 项）`, "");
+      for (const b of ["工作", "学习", "其它"]) {
+        if (group[b].length === 0) continue;
+        counts[b] += group[b].length;
+        bodyLines.push(`**${b}**（${group[b].length}）`, "");
+        for (const it of group[b]) {
+          bodyLines.push(`- ${it.text}（${it.date.slice(5)}）`);
+          for (const outcome of it.outcomes || []) bodyLines.push(`  - ${outcome}`);
+        }
+        bodyLines.push("");
+      }
+    }
+    bodyLines.push(`**合计 ${items.length} 项：工作 ${counts["工作"]} · 学习 ${counts["学习"]} · 其它 ${counts["其它"]}**`, "", `> 由插件自动聚合，重跑命令可刷新；生成于 ${formatDateOnly(/* @__PURE__ */ new Date())}`);
+    const year = monthKey.split("-")[0];
+    const month = monthKey.split("-")[1];
+    const folderPath = `${this.F.monthly}/${year}`;
+    const path = `${folderPath}/${month}.md`;
+    let file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian.TFile)) {
+      await this.ensureVaultFolder(folderPath);
+      const template = await loadTemplateFile(this.app, "month-月度绩效", this.buildMonthlyTemplate(monthKey));
+      await this.app.vault.create(path, template);
+      file = this.app.vault.getAbstractFileByPath(path);
+    }
+    if (!(file instanceof import_obsidian.TFile)) throw new Error(`月报文件不可用：${path}`);
+    let content = await this.app.vault.read(file);
+    if (!/^##\s+本月完成项汇总/m.test(content)) {
+      content = `${content.replace(/\s+$/, "")}
+
+---
+
+## 本月完成项汇总（自动）
+`;
+    }
+    const next = this.replaceSectionBody(content, "monthlySummary", bodyLines.join("\n"));
+    if (next !== content) await this.app.vault.modify(file, next);
+    return items.length;
+  }
+  promptText(title, defaultValue) {
+    return new Promise((resolve) => {
+      const modal = new import_obsidian.Modal(this.app);
+      modal.titleEl.setText(title);
+      const input = modal.contentEl.createEl("input", { type: "text", value: defaultValue || "" });
+      input.style.width = "100%";
+      input.style.padding = "8px";
+      input.style.marginTop = "12px";
+      const btn = modal.contentEl.createEl("button", { text: "生成" });
+      btn.style.margin = "12px 6px 0 0";
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve(input.value.trim());
+      };
+      btn.addEventListener("click", () => {
+        done();
+        modal.close();
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          done();
+          modal.close();
+        }
+      });
+      modal.onClose = () => done();
+      modal.open();
+      setTimeout(() => input.focus(), 50);
+    });
+  }
+  async buildMonthlySummaryInteractive() {
+    const now = /* @__PURE__ */ new Date();
+    const def = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+    const input = await this.promptText("生成月报完成项汇总（月份，格式 YYYY-MM）", def);
+    if (!/^\d{4}-\d{2}$/.test(input)) {
+      new import_obsidian.Notice("[ACT] 未输入有效月份，已取消");
+      return;
+    }
+    try {
+      const count = await this.buildMonthlySummarySection(input);
+      new import_obsidian.Notice(`[ACT] 已生成 ${input} 完成项汇总（${count} 项），写入月报`);
+      const year = input.split("-")[0];
+      await this.openPathInSide(`${this.F.monthly}/${year}/${input.split("-")[1]}.md`);
+    } catch (error) {
+      new import_obsidian.Notice(`[ACT] 月报汇总生成失败：${error.message}`);
+    }
+  }
+  // ==================== 旧版迁移（幂等，可重跑） ====================
+  async lookupDailyBucket(dateKey, anchorText) {
+    const df = this.findDailyFileByDate(dateKey);
+    if (!df) return null;
+    let c;
+    try {
+      c = await this.app.vault.read(df);
+    } catch (error) {
+      return null;
+    }
+    const re = new RegExp(`daily-done:${dateKey}:(工作|学习|其它):${escapeRegExp(anchorText)}`);
+    const m = c.match(re);
+    return m ? m[1] : null;
+  }
+  async convertLegacyWeekly(weeklyFile) {
+    let content;
+    try {
+      content = await this.app.vault.read(weeklyFile);
+    } catch (error) {
+      return null;
+    }
+    let changed = false;
+    const lines = content.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (/^###\s*\{\{dateHeading\}\}/.test(lines[i])) {
+        let end = i + 1;
+        while (end < lines.length && !/^#{1,3}\s+/.test(lines[end])) end++;
+        lines.splice(i, end - i);
+        changed = true;
+        i--;
+        continue;
+      }
+    }
+    for (let i = 0; i < lines.length; i++) {
+      const pm = lines[i].match(/^- 日志：(.*)$/);
+      if (!pm) continue;
+      const am = lines[i].match(/<!--\s*action:(\d{4}-\d{2}-\d{2})::([^>]*?)\s*-->/);
+      if (!am) continue;
+      const bucket = await this.lookupDailyBucket(am[1], am[2]) || "工作";
+      lines[i] = lines[i].replace(/^- 日志：/, `- ${bucket}：`);
+      changed = true;
+    }
+    let next = lines.join("\n");
+    if (!/^##\s+本周细节/m.test(next)) {
+      next = next.replace(/^(##\s+本周悬而未决|##\s+本周总结)/m, `## 本周细节\n\n（过程笔记、完成结果与证据按天聚合，保留原任务名和日报追溯线索）\n\n（本周无）\n\n---\n\n$1`);
+      changed = true;
+    }
+    if (!/^##\s+本周悬而未决/m.test(next)) {
+      const before = next;
+      next = next.replace(/^(##\s+本周总结)/m, `## 本周悬而未决\n\n（自动聚合：本周仍开放的未解决问题，含截止日期与逾期天数；解决后自动移除）\n\n（本周无）\n\n---\n\n$1`);
+      if (next === before) {
+        next = `${next.replace(/\s+$/, "")}\n\n---\n\n## 本周悬而未决\n\n（自动聚合：本周仍开放的未解决问题，含截止日期与逾期天数；解决后自动移除）\n\n（本周无）\n`;
+      }
+      changed = true;
+    }
+    return changed ? next : null;
+  }
+  async convertLegacyMonthly(monthFile, monthKey) {
+    let content;
+    try {
+      content = await this.app.vault.read(monthFile);
+    } catch (error) {
+      return false;
+    }
+    let next = content.replace(/^###\s+生活\s*$/m, "### 其它");
+    if (!/^##\s+本月完成项汇总/m.test(next)) {
+      next = `${next.replace(/\s+$/, "")}\n\n---\n\n## 本月完成项汇总（自动）\n`;
+    }
+    if (next !== content) {
+      await this.app.vault.modify(monthFile, next);
+    }
+    await this.buildMonthlySummarySection(monthKey);
+    return true;
+  }
+  async migrateLegacyReports() {
+    // v2.0 冻结护栏：历史批量重写已停用（2026-09-22 曾因此损毁 37 份日报）
+    new import_obsidian.Notice("[ACT] v2.0 已冻结 2026-09-23 之前的历史文件，批量迁移命令已停用");
+    return { daily: 0, weekly: 0, monthly: 0, skipped: 0, errors: [] };
+  }
+  async injectFocusActionsIntoToday() {
+    const todayStr = formatDateOnly(new Date());
+    const folder = this.app.vault.getAbstractFileByPath(this.F.daily);
+    if (!(folder instanceof import_obsidian.TFolder)) {
+      new import_obsidian.Notice(`[ACT] 未找到日志目录：${this.F.daily}`);
+      return;
+    }
+    let target = null;
+    const walk = (f) => {
+      for (const child of f.children) {
+        if (child instanceof import_obsidian.TFolder) walk(child);
+        else if (child instanceof import_obsidian.TFile && child.basename === todayStr) target = child;
+      }
+    };
+    walk(folder);
+    if (!target) {
+      new import_obsidian.Notice(`[ACT] 未找到今日日报 ${todayStr}，请先创建日报再注入`);
+      return;
+    }
+    const added = await this.injectFocusActionsIntoDaily(target);
+    new import_obsidian.Notice(added > 0 ? `[ACT] 已注入 ${added} 条聚焦承诺行动` : "[ACT] 无待注入的聚焦承诺行动");
+  }
+  async injectFocusActionsIntoDaily(dailyFile) {
+    const folder = this.app.vault.getAbstractFileByPath(this.F.focusAction);
+    if (!(folder instanceof import_obsidian.TFolder)) return 0;
+    if (this.isFrozenDate(this.dailyDateKey(dailyFile))) return 0;
+    let content;
+    try {
+      content = await this.app.vault.read(dailyFile);
+    } catch (error) {
+      return 0;
+    }
+    if (!(/^##\s+(?:当日|今日)计划/m.test(content) || /^##\s+今日重点/m.test(content))) return 0;
+    const injectedKeys = new Set();
+    const injectRe = /<!--\s*act-focus:([^:>]+):([^>]+?)\s*-->/g;
+    let im;
+    while ((im = injectRe.exec(content)) !== null) injectedKeys.add(`${im[1]}::${im[2]}`);
+    const additions = [];
+    for (const child of folder.children) {
+      if (!(child instanceof import_obsidian.TFile) || child.extension !== "md") continue;
+      let fc;
+      try {
+        fc = await this.app.vault.read(child);
+      } catch (error) {
+        continue;
+      }
+      const fmBucket = (fc.match(/^daily-bucket:\s*(工作|学习|其它)\s*$/m) || [])[1] || "学习";
+      let inActions = false;
+      for (const line of fc.split("\n")) {
+        if (/^##\s+下步行动/.test(line)) {
+          inActions = true;
+          continue;
+        }
+        if (inActions && /^#{1,2}\s+/.test(line)) break;
+        if (!inActions) continue;
+        const um = line.match(/^\s*(?:[-*]|\d+\.)\s*\[\s\]\s*(.+)$/);
+        if (!um) continue;
+        const text = um[1].replace(/^[!！]{1,3}\s*/, "").trim();
+        if (!text) continue;
+        const key = text.slice(0, 20);
+        if (injectedKeys.has(`${child.basename}::${key}`)) continue;
+        additions.push({ bucket: fmBucket, text, focus: child.basename, key });
+      }
+    }
+    if (!additions.length) return 0;
+    const result = this.injectFocusBlock(content, additions);
+    if (result.added > 0) {
+      try {
+        await this.app.vault.modify(dailyFile, result.content);
+      } catch (error) {
+        return 0;
+      }
+    }
+    return result.added;
+  }
+  injectFocusBlock(content, additions) {
+    const lines = content.split("\n");
+    const meta = {};
+    const usePlan = /^##\s+(?:当日|今日)计划/m.test(content);
+    let inFocus = false;
+    let bucket = null;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!inFocus) {
+        if (usePlan ? /^##\s+(?:当日|今日)计划/.test(line) : /^##\s+今日重点/.test(line)) inFocus = true;
+        continue;
+      }
+      if (/^#{1,2}\s+/.test(line) || /^---\s*$/.test(line)) break;
+      const bm = line.match(/^#{1,6}\s+(工作|学习|其它)\s*$/);
+      if (bm) {
+        bucket = bm[1];
+        meta[bucket] = { insertAt: i + 1, nextNum: 0 };
+        continue;
+      }
+      if (!bucket || !meta[bucket]) continue;
+      meta[bucket].insertAt = i + 1;
+      const num = line.match(/^(\d+)\.\s+/);
+      if (num) meta[bucket].nextNum = Math.max(meta[bucket].nextNum, parseInt(num[1], 10));
+    }
+    const byBucket = { "工作": [], "学习": [], "其它": [] };
+    for (const a of additions) byBucket[a.bucket].push(a);
+    let added = 0;
+    for (const b of ["其它", "学习", "工作"]) {
+      const m = meta[b];
+      if (!m || byBucket[b].length === 0) continue;
+      const block = [];
+      for (const item of byBucket[b]) {
+        m.nextNum++;
+        block.push(usePlan ? `- ${item.text} <!-- act-focus:${item.focus}:${item.key} -->` : `${m.nextNum}. [ ] ${item.text} <!-- act-focus:${item.focus}:${item.key} -->`);
+        added++;
+      }
+      lines.splice(m.insertAt, 0, ...block);
+    }
+    return { content: lines.join("\n"), added };
+  }
+  async setOrRemoveDeadlineAtCursor() {
+    const editor = this.app.workspace.activeEditor?.editor;
+    if (!editor) {
+      new import_obsidian.Notice("请先聚焦编辑器");
+      return;
+    }
+    const cursor = editor.getCursor();
+    const line = editor.getLine(cursor.line);
+    const dlMatch = line.match(/⏰\s*(\d{4}-\d{2}-\d{2})/);
+    const today = new Date();
+    const defaultDate = dlMatch
+      ? dlMatch[1]
+      : `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const promptText = dlMatch
+      ? `当前截止: ${dlMatch[1]} — 填新日期 = 替换，留空 = 移除`
+      : "留空 = 不插入";
+    const modal = new import_obsidian.Modal(this.app);
+    modal.titleEl.setText("设置或移除截止日期 ⏰YYYY-MM-DD");
+    const { contentEl } = modal;
+    contentEl.createEl("p", { text: promptText, cls: "setting-item-description" });
+    const input = contentEl.createEl("input", { type: "text", value: defaultDate });
+    input.style.width = "100%";
+    input.style.marginBottom = "12px";
+    input.focus();
+    input.select();
+    const submit = () => {
+      const val = input.value.trim();
+      if (!val) {
+        if (dlMatch) {
+          const newLine = line.replace(/\s*⏰\s*\d{4}-\d{2}-\d{2}/, "");
+          editor.setLine(cursor.line, newLine);
+        }
+        modal.close();
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+        new import_obsidian.Notice("格式错误：应为 YYYY-MM-DD，留空则不操作");
+        return;
+      }
+      if (dlMatch) {
+        const newLine = line.replace(/⏰\s*\d{4}-\d{2}-\d{2}/, `⏰${val}`);
+        editor.setLine(cursor.line, newLine);
+      } else {
+        const insertPos = { line: cursor.line, ch: line.length };
+        editor.replaceRange(` ⏰${val}`, insertPos, insertPos);
+      }
+      modal.close();
+    };
+    const btn = contentEl.createEl("button", { text: "确定", cls: "mod-cta" });
+    btn.onclick = submit;
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submit();
+      if (e.key === "Escape") modal.close();
+    });
+    modal.open();
+  }
+  async backfillHistory() {
+    // v2.0 冻结护栏：历史批量回填已停用；当周数据用「刷新本周周报」命令对账
+    new import_obsidian.Notice("[ACT] v2.0 已冻结 2026-09-23 之前的历史文件，全量回填命令已停用");
+    return { daily: 0, dailyErrors: 0, weeks: 0, months: 0, errors: [] };
+  }
+  async backfillHistoryDisabled() {
+    const stats = { daily: 0, dailyErrors: 0, weeks: 0, months: 0, errors: [] };
+    const notice = new import_obsidian.Notice("[ACT] 全量回填进行中…", 0);
+    try {
+      const dailies = this.collectDailyFiles();
+      const dateKeys = new Set();
+      for (const f of dailies) {
+        dateKeys.add(f.basename);
+        try {
+          await this.applyCompletionState(f);
+          await this.syncFocusCheckins(f);
+          stats.daily++;
+        } catch (e) {
+          stats.dailyErrors++;
+          stats.errors.push(`日报 ${f.path}: ${e.message}`);
+        }
+      }
+      await this.syncActionCompletedToWeekly();
+      for (const f of dailies) {
+        try {
+          let c = await this.app.vault.read(f);
+          if (/^##\s+完成项/m.test(c) && !/<!--\s*migrate-daily-v2\.3\s*-->/.test(c)) {
+            c = this.migrateDailyCompletedSection(c);
+            c = `${c.replace(/\s+$/, "")}\n\n<!-- migrate-daily-v2.3 -->\n`;
+            await this.app.vault.modify(f, c);
+            stats.migrated++;
+          }
+        } catch (e) {
+          stats.errors.push(`迁移 ${f.path}: ${e.message}`);
+        }
+      }
+      for (const dk of dateKeys) {
+        try {
+          await this.refreshWeeklyOpenIssuesForDate(dk);
+          stats.weeks++;
+        } catch (e) {
+          stats.errors.push(`周报 ${dk}: ${e.message}`);
+        }
+      }
+      const monthKeySet = new Set();
+      for (const dk of dateKeys) monthKeySet.add(dk.slice(0, 7));
+      for (const mk of monthKeySet) {
+        try {
+          await this.buildMonthlySummarySection(mk);
+          stats.months++;
+        } catch (e) {
+          stats.errors.push(`月报 ${mk}: ${e.message}`);
+        }
+      }
+      new import_obsidian.Notice(`[ACT] 回填完成：日报 ${stats.daily}（失败 ${stats.dailyErrors}），周报 ${stats.weeks}，月报 ${stats.months}${stats.errors.length ? `，失败 ${stats.errors.length}（见控制台）` : ""}`);
+      if (stats.errors.length) console.error("[ACT] 回填失败明细", stats.errors);
+    } finally {
+      notice.hide();
+    }
+  }
+  replaceSummaryDoneSubSection(content, newBody) {
+    const lines = content.split("\n");
+    let inSummary = false;
+    let doneStart = -1;
+    let doneEnd = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^##\s+今日总结/.test(line)) {
+        inSummary = true;
+        continue;
+      }
+      if (inSummary && /^##\s+/.test(line) && doneStart !== -1) {
+        doneEnd = i;
+        break;
+      }
+      if (!inSummary) continue;
+      if (doneStart === -1 && /^###\s+今日完成项（自动）/.test(line)) {
+        doneStart = i + 1;
+      }
+    }
+    if (doneStart === -1) return content;
+    if (doneEnd === -1) doneEnd = lines.length;
+    return [...lines.slice(0, doneStart), ...newBody.split("\n"), ...lines.slice(doneEnd)].join("\n");
+  }
+  migrateDailyCompletedSection(content) {
+    const lines = content.split("\n");
+    let completedStart = -1;
+    let completedEnd = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^##\s+完成项/.test(lines[i])) {
+        completedStart = i;
+        continue;
+      }
+      if (completedStart !== -1 && i > completedStart && /^#{1,2}\s+/.test(lines[i])) {
+        completedEnd = i;
+        break;
+      }
+    }
+    if (completedStart === -1) return content;
+    if (completedEnd === -1) completedEnd = lines.length;
+    const completedBody = lines.slice(completedStart + 1, completedEnd).join("\n").replace(/^\s+|\s+$/g, "");
+    let summaryStart = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^##\s+今日总结/.test(lines[i])) {
+        summaryStart = i;
+        break;
+      }
+    }
+    if (summaryStart === -1) return content;
+    let hasSummaryDone = false;
+    for (let i = summaryStart + 1; i < lines.length; i++) {
+      if (/^##\s+/.test(lines[i])) break;
+      if (/^###\s+今日完成项（自动）/.test(lines[i])) {
+        hasSummaryDone = true;
+        break;
+      }
+    }
+    let updated;
+    if (!hasSummaryDone) {
+      lines.splice(summaryStart + 1, 0, "", "### 今日完成项（自动）", "", completedBody);
+      updated = lines.join("\n");
+    } else {
+      updated = lines.join("\n");
+    }
+    return updated.replace(/^##\s+完成项[\s\S]*?(?=\n##\s|\n---)/m, "").replace(/^\n{3,}/gm, "\n\n");
+  }
+  // v2.0.5 ⭐ 打字触发：计划区行尾 ⭐ ↔ 今日重点指针行
+  // 仅成员同步（有⭐无指针→加；无⭐有指针→删；手写指针无计划对应→保留），零完成态联动
+  async syncStarPointers(dailyFile) {
+    const dateKey = this.dailyDateKey(dailyFile);
+    if (!dateKey || this.isFrozenDate(dateKey)) return 0;
+    let content;
+    try {
+      content = await this.app.vault.read(dailyFile);
+    } catch (error) {
+      return 0;
+    }
+    const { lines, map } = this.splitDailySections(content);
+    const plan = map.plan;
+    const focus = map.focus;
+    if (!plan || !focus) return 0;
+    const taskInfo = (lineText) => {
+      const m = lineText.match(/^\s*(?:[-*])\s+(.+)$/);
+      if (!m) return null;
+      const info = this.cleanTaskText(m[1]);
+      return info.text ? info : null;
+    };
+    const planTexts = /* @__PURE__ */ new Map();
+    const stars = /* @__PURE__ */ new Set();
+    for (let i = plan.start + 1; i < plan.end; i++) {
+      const info = taskInfo(lines[i]);
+      if (!info) continue;
+      planTexts.set(info.text, info.star);
+      if (info.star) stars.add(info.text);
+    }
+    const pointerRows = [];
+    for (let i = focus.start + 1; i < focus.end; i++) {
+      const info = taskInfo(lines[i]);
+      if (info) pointerRows.push({ lineIdx: i, text: info.text });
+    }
+    const pointerTexts = new Set(pointerRows.map((p) => p.text));
+    const toAdd = [...stars].filter((s) => !pointerTexts.has(s));
+    const toRemove = pointerRows.filter((p) => planTexts.has(p.text) && !planTexts.get(p.text));
+    if (toAdd.length === 0 && toRemove.length === 0) return 0;
+    const removalIdx = new Set(toRemove.map((r) => r.lineIdx));
+    const kept = [];
+    for (let i = 0; i < lines.length; i++) if (!removalIdx.has(i)) kept.push(lines[i]);
+    // 删除指针行后行号会变：重新定位插入点（说明行/占位行之后，下一个区标题之前）
+    const focusStart = kept.indexOf(lines[focus.start]);
+    let insertAt = focusStart + 1;
+    for (let i = focusStart + 1; i < kept.length; i++) {
+      if (/^#{1,2}\s+/.test(kept[i])) break;
+      if (/^\s*(?:[-*])\s+/.test(kept[i])) insertAt = i + 1;
+    }
+    kept.splice(insertAt, 0, ...toAdd.map((s) => `- ${s}`));
+    const next = kept.join("\n");
+    if (next === content) return 0;
+    this.dailyCheckSyncing = true;
+    try {
+      await this.app.vault.modify(dailyFile, next);
+    } finally {
+      this.dailyCheckSyncing = false;
+    }
+    return toAdd.length + toRemove.length;
+  }
+  async syncFocusCheckins(dailyFile) {
+    const dateKey = (dailyFile.basename.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
+    if (!dateKey) return;
+    let content;
+    try {
+      content = await this.app.vault.read(dailyFile);
+    } catch (error) {
+      return;
+    }
+    const checkinRe = /^[ \t]*(?:[-*]|\d+\.)\s*\[[xX]\]\s*(.+?)\s*<!--\s*act-focus:([^:>]+):([^>]+?)\s*-->[ \t]*$/gm;
+    const checkins = [];
+    let cm;
+    while ((cm = checkinRe.exec(content)) !== null) checkins.push(cm);
+    if (!checkins.length) return;
+    const byFocus = new Map();
+    for (const c of checkins) {
+      if (!byFocus.has(c[2])) byFocus.set(c[2], []);
+      byFocus.get(c[2]).push(c[1].replace(/^[!！]{1,3}\s*/, "").replace(/~~/g, "").trim());
+    }
+    for (const [focusName, texts] of byFocus) {
+      const file = this.app.vault.getAbstractFileByPath(`${this.F.focusAction}/${focusName}.md`);
+      if (!(file instanceof import_obsidian.TFile)) continue;
+      let fc;
+      try {
+        fc = await this.app.vault.read(file);
+      } catch (error) {
+        continue;
+      }
+      let fcChanged = false;
+      for (const text of texts) {
+        const key = text.slice(0, 20);
+        const lines = fc.split("\n");
+        let inActions = false;
+        let matchedLine = -1;
+        for (let i = 0; i < lines.length; i++) {
+          if (/^##\s+下步行动/.test(lines[i])) {
+            inActions = true;
+            continue;
+          }
+          if (inActions && /^#{1,2}\s+/.test(lines[i])) break;
+          if (!inActions) continue;
+          const um = lines[i].match(/^[ \t]*(?:[-*]|\d+\.)\s*\[\s\]\s*(.+)$/);
+          if (um && um[1].replace(/^[!！]{1,3}\s*/, "").trim().slice(0, 20) === key) {
+            matchedLine = i;
+            break;
+          }
+        }
+        if (matchedLine < 0) continue;
+        lines[matchedLine] = lines[matchedLine].replace(/\[\s\]/, "[x]");
+        fc = this.appendFocusProgress(lines.join("\n"), dateKey, text);
+        fcChanged = true;
+      }
+      if (fcChanged) {
+        try {
+          await this.app.vault.modify(file, fc);
+        } catch (error) {
+        }
+      }
+    }
+  }
+  appendFocusProgress(content, dateKey, text) {
+    const heading = `### ${dateKey}`;
+    const entry = `- 完成于日报 [[${dateKey}]]：${text}`;
+    if (content.includes(entry)) return content;
+    const lines = content.split("\n");
+    let sectionIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].trim() === heading) {
+        sectionIdx = i;
+        break;
+      }
+    }
+    if (sectionIdx >= 0) {
+      let end = sectionIdx + 1;
+      while (end < lines.length && !/^#{1,3}\s+/.test(lines[end])) end++;
+      lines.splice(end, 0, entry);
+      return lines.join("\n");
+    }
+    let prIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^##\s+进展记录/.test(lines[i])) {
+        prIdx = i;
+        break;
+      }
+    }
+    if (prIdx >= 0) {
+      let end = prIdx + 1;
+      while (end < lines.length && !/^#{1,2}\s+/.test(lines[end])) end++;
+      lines.splice(end, 0, heading, "", entry, "");
+    } else {
+      lines.push("", "## 进展记录", "", heading, "", entry, "");
+    }
+    return lines.join("\n");
   }
   resolveDidaCompletedLogPath(date) {
     const template = this.getCompletedLogPathTemplate();
@@ -4920,6 +7595,8 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
       ``,
       `> ${cycleId.split("-")[1]} \u7B2C${weekOfCycle}\u5468`,
       ``,
+      `\uFF08\u884C\u5185\u6807\u7B7E\u540C\u65E5\u62A5\uFF1A#work / #work/\u9879\u76EE / #learn / #life\uFF09`,
+      ``,
       `- [ ] `,
       ``,
       `---`,
@@ -4938,13 +7615,53 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
       ``,
       `## \u6BCF\u65E5\u8BB0\u5F55`,
       ``,
+      `\uFF08\u5B8C\u6210\u9879\u81EA\u52A8\u6309\u5929\u3001\u6309\u5DE5\u4F5C/\u5B66\u4E60/\u5176\u5B83\u540C\u6B65\u5230\u8FD9\u91CC\uFF09`,
       ``,
+      ``,
+      ``,
+      `---`,
+      ``,
+      `## \u672C\u5468\u7EC6\u8282`,
+      ``,
+      `\uFF08\u8FC7\u7A0B\u7B14\u8BB0\u6309\u5929\u805A\u5408\uFF0C\u7B14\u8BB0\u5E26\u539F\u4EFB\u52A1\u540D\uFF1B\u89E3\u51B3\u5373\u8DDF\u968F\u4EFB\u52A1\u5757\u6D88\u5931\uFF09`,
+      ``,
+      `\uFF08\u672C\u5468\u65E0\uFF09`,
+      ``,
+      `---`,
+      ``,
+      `## \u672C\u5468\u5EF6\u671F`,
+      ``,
+      `\uFF08\u524D\u4E00\u65E5\u672A\u5B8C\u6210\u81EA\u52A8\u5EF6\u7EED\u7684\u4EFB\u52A1\uFF0C\u6309\u5929\u805A\u5408\uFF09`,
+      ``,
+      `\uFF08\u672C\u5468\u65E0\uFF09`,
+      ``,
+      `---`,
+      ``,
+      `## \u672C\u5468\u963B\u585E`,
+      ``,
+      `\uFF08\u5E26 //\u7B49\u5BA2\u6237 //\u7B49\u5BA1\u6279 //\u7B49\u6570\u636E //\u7B49\u540C\u4E8B \u7684\u4EFB\u52A1\uFF0C\u6309\u7B49\u5F85\u5BF9\u8C61\u5206\u7EC4\uFF0C\u9644\u7B49\u5F85\u5929\u6570\uFF1B\u6211\u65B9\u5DF2\u5B8C\u6210\uFF0C\u7B49\u5F85\u5916\u90E8\uFF09`,
+      ``,
+      `\uFF08\u672C\u5468\u65E0\uFF09`,
+      ``,
+      `---`,
+      ``,
+      `## \u672C\u5468\u60AC\u800C\u672A\u51B3`,
+      ``,
+      `\uFF08\u81EA\u52A8\u805A\u5408\uFF1A\u672C\u5468\u4ECD\u5F00\u653E\u7684\u672A\u89E3\u51B3\u95EE\u9898\uFF0C\u542B\u622A\u6B62\u65E5\u671F\u4E0E\u903E\u671F\u5929\u6570\uFF09`,
+      ``,
+      `\uFF08\u672C\u5468\u65E0\uFF09`,
       ``,
       `---`,
       ``,
       `## \u672C\u5468\u603B\u7ED3`,
       ``,
       `\u6267\u884C\u5206\uFF1A\u5F85\u5468\u672B\u586B\u5199`,
+      ``,
+      `---`,
+      ``,
+      `## \u672C\u5468\u5206\u6790`,
+      ``,
+      `\uFF08\u7531 AI \u649B\u5199\uFF0C\u63D2\u4EF6\u5237\u65B0\u4E0D\u8986\u76D6\uFF1A\u53EA\u53D6 #work \u4E8B\u9879\uFF0C\u540C\u4E00\u4E8B\u9879\u591A\u5929\u8FDB\u5C55\u5408\u5E76\u6210\u300C\u672C\u5468\u63A8\u8FDB / \u5B8C\u6210\u7ED3\u679C / \u9057\u7559\u95EE\u9898\u300D\u4E09\u6BB5\uFF09`,
       ``
     ].join("\n");
   }
@@ -5071,6 +7788,12 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
     if (parentPath) await this.ensureVaultFolder(parentPath);
     const template = await this.getDailyTemplate();
     await this.app.vault.create(path, template);
+    const created = this.app.vault.getAbstractFileByPath(path);
+    if (created instanceof import_obsidian.TFile) {
+      await this.initDailyFromPrevious(created);
+      await this.injectFocusActionsIntoDaily(created);
+      await this.seedProcessArea(created);
+    }
     await this.openPathInSide(path);
   }
   async openOrCreateDailyByDate(date = /* @__PURE__ */ new Date()) {
@@ -5170,6 +7893,12 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
 1.
 2.
 3.
+
+---
+
+## 本月分析
+
+（由 AI 撰写，插件刷新不覆盖：只取 #work 事项，同一事项多天进展合并成「本月推进 / 完成结果 / 遗留问题」三段）
 `;
   }
   async getDailyTemplate() {
@@ -5178,87 +7907,44 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
       this.app,
       "time-\u65E5\u5FD7",
       `---
-\u5DF2\u56DE\u987E: false
+已回顾: false
 ---
 
-## \u4ECA\u65E5\u91CD\u70B9
+## 当日计划
 
-### \u5DE5\u4F5C
+（一行一件事，行内标签：\`#work\` 工作 / \`#work/项目\` 项目级（新项目直接写，无需登记）/ \`#learn\` 学习 / \`#life\` 生活。行尾状态标记：不写 = 继续做；\`//部分\` = 今日推进了一部分；\`//等客户\` \`//等审批\` \`//等数据\` \`//等同事\` = 我方已做完、卡在外部；\`//取消\` = 放弃；\`//闭环\` = 自然结束。勾选 = 完成；⭐ = 今日重点）
 
-1. [ ]
-2. [ ]
-3. [ ]
-
-### \u5B66\u4E60
-
-1. [ ]
-2. [ ]
-3. [ ]
-
-### \u5176\u5B83
-
-1. [ ]
-2. [ ]
-3. [ ]
+- 
 
 ---
 
-## \u4E34\u65F6\u4E8B\u9879
+## 过程
 
-\uFF08\u8BA1\u5212\u5916\u63D2\u5165\u7684\u4EFB\u52A1\uFF0C\u5F53\u5929\u6216\u77ED\u671F\u5904\u7406\uFF09
-
-- [ ]
-- [ ]
+（今天实际做了什么。勾选块头 checkbox = 完成：自动画删除线 + ✅ 并同步计划区与周报，块永久保留作账本；缩进一行 = 子任务/步骤；块下写 \`> [HH:MM] 事实\` = 过程与跟进记录；完成后可补 \`> [HH:MM] 结果：...\` 与 \`> 证据：![[截图]]、[[报告]]\`，自动同步周/月报素材；带 \`//等X\` 的块会自动收进下方「⏸ 等外部」小节。「//部分」事项状态变化时建议补一行 \`> [HH:MM] 已推进到哪/客户已回复\`，历史可回溯）
 
 ---
 
-## \u6BCF\u65E5\u95EA\u5FF5
+## 未解决的问题
 
--
+（我方卡点/待跟进，与「等外部」区分。可选截止日期 ⏰2026-09-30；默认一直延续到解决，逾期置顶并带入次日）
 
----
-
-## \u4ECA\u65E5\u603B\u7ED3
-
-### \u5DE5\u4F5C
-
-1. [ ]
-2. [ ]
-3. [ ]
-
-### \u5B66\u4E60
-
-1. [ ]
-2. [ ]
-3. [ ]
-
-### \u5176\u5B83
-
-1. [ ]
-2. [ ]
-3. [ ]
+- 
 
 ---
 
-## \u4ECA\u65E5\u521B\u5EFA\u7684\u7B14\u8BB0
+## 今日总结
 
-- [[ ]]
+（今天做成了什么、卡在哪里、明天第一件事——自由书写；完成清单看过程区已勾块与周报每日记录）
+
+- 
 
 ---
 
-## \u5B8C\u6210\u9879\uFF08\u81EA\u52A8\u540C\u6B65\u5230\u5468\u8BB0\uFF09
+## 明日计划
 
-### \u5DE5\u4F5C
+（明天要做的；明早建日报时自动带入「当日计划」，只带标题）
 
-1. [x] \u793A\u4F8B\uFF1A\u5B8C\u6210\u65E5\u62A5\u6A21\u677F\u8C03\u6574 \u2705 {{date}}
-
-### \u5B66\u4E60
-
-1. [x]
-
-### \u5176\u5B83
-
-1. [x]
+- 
 `
     );
     return renderTemplate(template, {
@@ -5667,8 +8353,9 @@ var ActWorkspaceSettingTab = class extends import_obsidian.PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.addClass("act-settings");
-    const tabs = ["\u884C\u52A8", "\u65F6\u95F4", "\u77E5\u8BC6", "\u6EF4\u7B54\u6E05\u5355", "Skill", "\u66F4\u65B0", "\u652F\u6301"];
+    const tabs = ["\u884C\u52A8", "\u65F6\u95F4", "\u77E5\u8BC6", "\u95EA\u5FF5", "\u6EF4\u7B54\u6E05\u5355", "Skill", "\u66F4\u65B0", "\u652F\u6301"];
     if (this.activeTab >= tabs.length) this.activeTab = 0;
+    if (tabs.length === 8) tabs.push("飞书");
     const tabBar = containerEl.createDiv({ cls: "act-settings-tab-bar" });
     const contentEl = containerEl.createDiv({ cls: "act-settings-content" });
     for (let i = 0; i < tabs.length; i++) {
@@ -5694,7 +8381,7 @@ var ActWorkspaceSettingTab = class extends import_obsidian.PluginSettingTab {
   renderUpdateSection(container) {
     const section = container.createDiv({ cls: "act-update-section" });
     const header = section.createDiv({ cls: "act-update-header" });
-    header.createSpan({ text: `ACT \u5DE5\u4F5C\u53F0  v${this.plugin.manifest.version}`, cls: "act-update-version" });
+    header.createSpan({ text: `\u5B50\u8A00 ACT \u5DE5\u4F5C\u53F0  v${this.plugin.manifest.version}`, cls: "act-update-version" });
     const statusEl = section.createDiv({ cls: "act-update-status" });
     section.createDiv({
       cls: "act-update-help",
@@ -5718,7 +8405,7 @@ var ActWorkspaceSettingTab = class extends import_obsidian.PluginSettingTab {
               const version = await this.plugin.performUpdate();
               statusEl.empty();
               statusEl.createSpan({ text: `\u5DF2\u66F4\u65B0\u5230 v${version}\uFF0C\u8BF7\u91CD\u542F Obsidian \u6216\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6`, cls: "act-update-success" });
-              new import_obsidian.Notice(`ACT \u5DE5\u4F5C\u53F0\u5DF2\u66F4\u65B0\u5230 v${version}\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6`);
+              new import_obsidian.Notice(`\u5B50\u8A00 ACT \u5DE5\u4F5C\u53F0\u5DF2\u66F4\u65B0\u5230 v${version}\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6`);
             } catch (err) {
               updateBtn.disabled = false;
               updateBtn.textContent = "\u7ACB\u5373\u66F4\u65B0";
@@ -5749,18 +8436,75 @@ var ActWorkspaceSettingTab = class extends import_obsidian.PluginSettingTab {
         this.renderCardTab(container);
         break;
       case 3:
-        this.renderDidaTab(container);
+        this.renderCaptureTab(container);
         break;
       case 4:
-        this.renderSkillTab(container);
+        this.renderDidaTab(container);
         break;
       case 5:
-        this.renderUpdateSection(container);
+        this.renderSkillTab(container);
         break;
       case 6:
+        this.renderUpdateSection(container);
+        break;
+      case 7:
         this.renderSupportTab(container);
         break;
+      case 8:
+        this.renderLarkTab(container);
+        break;
     }
+  }
+  renderLarkTab(container) {
+    const card = container.createDiv({ cls: "act-support-card" });
+    card.createEl("h2", { text: "飞书快记" });
+    card.createEl("p", {
+      text: "手机在「Obsidian 快记」群发消息，电脑端启动或每 10 分钟拉取一次，按消息原时间写入对应日报「过程」区，并用 lark 标记去重。",
+      cls: "act-support-lead"
+    });
+    const cfg = this.plugin.larkQuick();
+    const save = async () => {
+      await this.plugin.saveSettings();
+    };
+    new import_obsidian.Setting(card).setName("启用自动同步").setDesc("关闭后仍可用命令「同步飞书快记」手动拉取").addToggle((toggle) => {
+      toggle.setValue(!!cfg.enabled).onChange(async (value) => {
+        cfg.enabled = value;
+        await save();
+      });
+    });
+    new import_obsidian.Setting(card).setName("App ID").addText((text) => {
+      text.setPlaceholder("cli_xxx").setValue(cfg.appId).onChange(async (value) => {
+        cfg.appId = value.trim();
+        await save();
+      });
+    });
+    new import_obsidian.Setting(card).setName("App Secret").setDesc("粘贴后优先直连飞书，不依赖 Trae；保存在本插件 data.json（已被 .gitignore 忽略）。留空则走本机 lark-cli 通道").addText((text) => {
+      text.inputEl.type = "password";
+      text.setPlaceholder("留空则使用 lark-cli 通道").setValue(cfg.appSecret || "").onChange(async (value) => {
+        cfg.appSecret = value.trim();
+        await save();
+      });
+    });
+    new import_obsidian.Setting(card).setName("快记群 chat_id").setDesc("oc_ 开头，仅拉取这个群的消息").addText((text) => {
+      text.setPlaceholder("oc_xxx").setValue(cfg.chatId).onChange(async (value) => {
+        cfg.chatId = value.trim();
+        await save();
+      });
+    });
+    const last = cfg.lastSyncAt ? formatDateTime(new Date(cfg.lastSyncAt)) : "从未同步";
+    new import_obsidian.Setting(card).setName("立即同步").setDesc(`上次同步：${last}；已归档 ${Object.keys(cfg.imported || {}).length} 条`).addButton((button) => {
+      button.setButtonText("同步飞书快记").onClick(async () => {
+        button.setDisabled(true);
+        try {
+          await this.plugin.syncLarkQuickCapture();
+        } catch (error) {
+          new import_obsidian.Notice(`[ACT] 同步失败：${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          button.setDisabled(false);
+          this.display();
+        }
+      });
+    });
   }
   renderSupportTab(container) {
     const card = container.createDiv({ cls: "act-support-card" });
@@ -5931,6 +8675,20 @@ var ActWorkspaceSettingTab = class extends import_obsidian.PluginSettingTab {
         });
       });
     }
+  }
+  renderCaptureTab(container) {
+    if (!this.plugin.captureBridge) {
+      container.createEl("p", { text: "\u95EA\u5FF5\u6A21\u5757\u672A\u521D\u59CB\u5316\u3002" });
+      return;
+    }
+    if (!this.captureSettingsPanel) {
+      this.captureSettingsPanel = new MobileDailyCaptureSettingTab(this.app, this.plugin.captureBridge);
+    }
+    this.captureSettingsPanel.onConfigChange = () => {
+      this.activeTab = 3;
+      this.display();
+    };
+    this.captureSettingsPanel.displayConfigTab(container);
   }
   renderDidaTab(container) {
     new import_obsidian.Setting(container).setName("\u542F\u7528\u6EF4\u7B54\u6E05\u5355").setDesc("\u5F00\u542F\u540E\u53EF\u5728\u4ECA\u65E5\u805A\u7126\u4E2D\u67E5\u770B\u548C\u7BA1\u7406\u6EF4\u7B54\u6E05\u5355\u4EFB\u52A1\uFF0C\u5E76\u81EA\u52A8\u540C\u6B65\u5DF2\u5B8C\u6210\u4EFB\u52A1\u5230\u5468\u8BB0").addToggle((toggle) => {

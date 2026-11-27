@@ -5280,3 +5280,23 @@ body.is-mobile .act-capture__edit-actions {
 .theme-dark .act-capture.is-focus-mode {
   background: var(--background-secondary);
 }
+
+/* ============================================================
+   v1.2 未解决问题 deadline 标色（⏰YYYY-MM-DD 行内标记）
+   ============================================================ */
+
+
+/* ============================================================
+   v1.6 今日重点 ☆ 按钮（阅读模式任务行）
+   ============================================================ */
+
+
+
+
+/* ==================== v2.0 已完成任务删除线（全局） ==================== */
+.markdown-preview-view .task-list-item.is-checked,
+.markdown-source-view.mod-cm6 .HyperTask-list-line[data-task="x"] {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
