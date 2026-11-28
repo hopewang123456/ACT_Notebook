@@ -5300,3 +5300,134 @@ body.is-mobile .act-capture__edit-actions {
   opacity: 0.55;
 }
 
+/* ============================================================
+   ACT 过程块卡片化渲染（阅读视图 + 实时预览）
+   纯渲染层，由 renderProcessCards 设置控制；不修改 md 源文件
+   ============================================================ */
+
+/* —— 卡片令牌：定义在 body 上，编辑/阅读视图共用，明/暗两套 —— */
+body {
+  --act-card-bg: rgba(64, 145, 108, 0.12);
+  --act-card-border: rgba(45, 106, 79, 0.16);
+  --act-card-shadow: 0 2px 10px rgba(45, 106, 79, 0.08);
+  --act-card-shadow-hover: 0 4px 16px rgba(45, 106, 79, 0.13);
+  --act-card-radius: 14px;
+  --act-card-bar-open: #b0b7bd;
+  --act-card-bar-done: #40916c;
+  --act-card-bar-partial: #e89b3c;
+  --act-card-bar-blocked: #d9534f;
+}
+body.theme-dark {
+  --act-card-bg: rgba(64, 145, 108, 0.14);
+  --act-card-border: rgba(120, 180, 150, 0.22);
+  --act-card-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+  --act-card-shadow-hover: 0 4px 18px rgba(0, 0, 0, 0.45);
+  --act-card-bar-open: #6b7280;
+}
+
+/* —— 阅读视图：完整卡片 —— */
+.markdown-reading-view .act-block-card,
+.markdown-preview-view .act-block-card {
+  position: relative;
+  margin: 10px 0;
+  padding: 10px 14px 10px 16px;
+  border: 1px solid var(--act-card-border);
+  border-left: 4px solid var(--act-card-bar-open);
+  border-radius: var(--act-card-radius);
+  background: var(--act-card-bg);
+  box-shadow: var(--act-card-shadow);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.markdown-reading-view .act-block-card:hover,
+.markdown-preview-view .act-block-card:hover {
+  box-shadow: var(--act-card-shadow-hover);
+}
+.markdown-reading-view .act-block-card--done,
+.markdown-preview-view .act-block-card--done {
+  border-left-color: var(--act-card-bar-done);
+  background: rgba(64, 145, 108, 0.09);
+}
+.markdown-reading-view .act-block-card--partial,
+.markdown-preview-view .act-block-card--partial {
+  border-left-color: var(--act-card-bar-partial);
+}
+.markdown-reading-view .act-block-card--blocked,
+.markdown-preview-view .act-block-card--blocked {
+  border-left-color: var(--act-card-bar-blocked);
+  background: rgba(217, 83, 79, 0.06);
+}
+/* 卡片内间距收紧：让内容贴合卡片，去除列表/引用块外部 margin */
+.markdown-reading-view .act-block-card > ul,
+.markdown-reading-view .act-block-card > ol,
+.markdown-preview-view .act-block-card > ul,
+.markdown-preview-view .act-block-card > ol {
+  margin: 0;
+}
+.markdown-reading-view .act-block-card > blockquote,
+.markdown-preview-view .act-block-card > blockquote {
+  margin: 4px 0;
+}
+.markdown-reading-view .act-block-card > p,
+.markdown-preview-view .act-block-card > p {
+  margin: 2px 0;
+}
+.markdown-reading-view .act-block-card img,
+.markdown-preview-view .act-block-card img {
+  border-radius: 8px;
+}
+
+/* —— 实时预览：mark 仅作存在性标记（inline，不打碎行）；卡片样式用 :has() 打到父 .cm-line 上 ——
+   .cm-line 的 class 会被 HyperMD 擦掉，但 :has() 基于后代 .act-lp-card-mark 匹配，擦父 class 不影响。 */
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark) {
+  background: var(--act-card-bg);
+  border-left: 3px solid var(--act-card-bar-open);
+  padding: 4px 10px 4px 12px;
+  box-sizing: border-box;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark):hover {
+  box-shadow: var(--act-card-shadow);
+}
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--single) {
+  border: 1px solid var(--act-card-border);
+  border-left: 3px solid var(--act-card-bar-open);
+  border-radius: var(--act-card-radius);
+  margin: 8px 0 !important;
+  box-shadow: var(--act-card-shadow);
+}
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--first) {
+  border-top: 1px solid var(--act-card-border);
+  border-right: 1px solid var(--act-card-border);
+  border-radius: var(--act-card-radius) var(--act-card-radius) 0 0;
+  margin-top: 8px !important;
+  margin-bottom: 0 !important;
+}
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--mid) {
+  border-right: 1px solid var(--act-card-border);
+  border-radius: 0;
+  margin: 0 !important;
+}
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--last) {
+  border-right: 1px solid var(--act-card-border);
+  border-bottom: 1px solid var(--act-card-border);
+  border-radius: 0 0 var(--act-card-radius) var(--act-card-radius);
+  margin-top: 0 !important;
+  margin-bottom: 8px !important;
+  box-shadow: var(--act-card-shadow);
+}
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--done) { border-left-color: var(--act-card-bar-done); background: rgba(64, 145, 108, 0.10); }
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--partial) { border-left-color: var(--act-card-bar-partial); }
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--blocked) { border-left-color: var(--act-card-bar-blocked); background: rgba(217, 83, 79, 0.07); }
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark) input[type="checkbox"] { vertical-align: -2px; }
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--done) input[type="checkbox"] { accent-color: var(--act-card-bar-done); }
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--partial) input[type="checkbox"] { accent-color: var(--act-card-bar-partial); }
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--blocked) input[type="checkbox"] { accent-color: var(--act-card-bar-blocked); }
+
+/* —— 锚点注释行隐藏（实时预览）—— */
+.act-anchor-hidden-widget {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  line-height: 0;
+}
+

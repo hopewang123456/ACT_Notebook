@@ -94,6 +94,7 @@ var DEFAULT_SETTINGS = {
   updateRepo: "",
   updateToken: "",
   hideCompletedNotes: false,
+  renderProcessCards: true,
   cardVisibility: { mainCard: true, bibCard: true, indexCard: true, knowledgeCard: true, sessionCard: true, newCard: false },
   capture: null
 };
@@ -4418,6 +4419,42 @@ var CompletionResultModal = class extends import_obsidian.Modal {
     }
   }
 };
+
+/* ==================== 过程块卡片化渲染（纯渲染层，不改 md 源文件） ==================== */
+var ACT_ANCHOR_OPEN_RE = /^<!--\s*act:block\s+id="([a-z0-9]+)"\s*-->$/;
+var ACT_ANCHOR_CLOSE_RE = /^<!--\s*\/act:block\s*-->$/;
+var ACT_ANCHOR_ANY_RE = /^<!--\s*\/?act:block\b/;
+var ACT_CM_FORCE_EFFECT = null;
+var ACT_PLUGIN_REF = null;
+
+function actScanBlocks(lines) {
+  var blocks = [];
+  var open = null;
+  for (var i = 0; i < lines.length; i++) {
+    var t = (lines[i] || "").trim();
+    var om = t.match(ACT_ANCHOR_OPEN_RE);
+    if (om) { open = { id: om[1], openIdx: i }; continue; }
+    if (ACT_ANCHOR_CLOSE_RE.test(t)) {
+      if (open) { blocks.push({ id: open.id, openIdx: open.openIdx, closeIdx: i }); open = null; }
+    }
+  }
+  return blocks;
+}
+
+function actBlockStateFromLines(lines, block) {
+  var done = false, partial = false, blocked = false;
+  for (var i = block.openIdx + 1; i < block.closeIdx; i++) {
+    var t = lines[i] || "";
+    if (/[-*]\s+\[[xX]\]\s/.test(t)) done = true;
+    if (/\/\/部分/.test(t)) partial = true;
+    if (/\/\/等\S/.test(t)) blocked = true;
+  }
+  if (done) return "done";
+  if (blocked) return "blocked";
+  if (partial) return "partial";
+  return "open";
+}
+
 var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
   constructor() {
     super(...arguments);
@@ -4434,6 +4471,7 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
   async onload() {
     await this.loadSettings();
     await this.applyTheme();
+    this.registerProcessCardRendering();
     this.captureBridge = new ActCaptureBridge(this);
     await this.captureBridge.initCapture();
     this.addSettingTab(new ActWorkspaceSettingTab(this.app, this));
@@ -5304,6 +5342,8 @@ ${report}
     };
     for (let i = proc.start + 1; i < proc.end; i++) {
       const line = lines[i];
+      // act:block 锚点注释 = 块边界标记，不进入笔记/子任务/事实/证据
+      if (this.isActAnchorLine(line)) continue;
       // 加粗行标题：**任务名（来自 x）** 或 v1.4 **徽章 [状态·桶] 任务名**  进度条后缀
       const bm = line.match(/^\*\*(.+?)\*\*(?:\s{2,}.*)?\s*$/);
       if (bm) {
@@ -5758,16 +5798,413 @@ ${report}
     return (raw || "").replace(/~~/g, "").replace(/\s{2,}/g, " ").trim();
   }
   // 过程区顶格 checkbox 行 = 任务块头（子任务有缩进不会误判）
+  // ==================== act:block 锚点（过程块稳定标识 + 锚点内写入） ====================
+  newActBlockId() {
+    const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
+    let id = "";
+    for (let i = 0; i < 6; i++) id += alphabet[Math.floor(Math.random() * 36)];
+    return id;
+  }
+  isActAnchorLine(line) {
+    return ACT_ANCHOR_ANY_RE.test((line || "").trim());
+  }
+  parseActAnchors(lines, proc) {
+    const anchors = [];
+    let open = null;
+    for (let i = proc.start + 1; i < proc.end; i++) {
+      const line = (lines[i] || "").trim();
+      const om = line.match(/^<!--\s*act:block\s+id="([a-z0-9]+)"\s*-->$/);
+      if (om) {
+        open = { id: om[1], openIdx: i }; // 未闭合的旧 open 被覆盖丢弃（容错按无锚点处理）
+        continue;
+      }
+      if (/^<!--\s*\/act:block\s*-->$/.test(line)) {
+        if (open) {
+          anchors.push({ id: open.id, openIdx: open.openIdx, closeIdx: i });
+          open = null;
+        }
+      }
+    }
+    return anchors;
+  }
+  // 统一块定位：锚点 id 优先，任务名兜底（兼容无锚点旧块）
+  // 返回 { id, anchored, headerLineIdx, contentStart, contentEnd }；内容范围含块头行，不含锚点注释行
+  resolveProcessBlock(lines, proc, locator) {
+    const { id = null, taskText = null } = locator || {};
+    const headers = this.parseProcessHeaderRows(lines, proc);
+    if (id) {
+      const anchor = this.parseActAnchors(lines, proc).find((a) => a.id === id);
+      if (anchor) {
+        const header = headers.find((h) => h.lineIdx > anchor.openIdx && h.lineIdx < anchor.closeIdx);
+        return {
+          id: anchor.id,
+          anchored: true,
+          headerLineIdx: header ? header.lineIdx : anchor.openIdx + 1,
+          contentStart: anchor.openIdx + 1,
+          contentEnd: anchor.closeIdx
+        };
+      }
+    }
+    if (!taskText) return null;
+    let index = headers.findIndex((h) => h.text === taskText && h.checked);
+    if (index < 0) index = headers.findIndex((h) => h.text === taskText);
+    if (index < 0) return null;
+    const row = headers[index];
+    let end = index + 1 < headers.length ? headers[index + 1].lineIdx : proc.end;
+    // 下一块的锚点 open 注释可能位于其块头之前，当前块范围需在它之前截止，避免补锚点时吞掉邻块锚点
+    for (let i = row.lineIdx + 1; i < end; i++) {
+      if (/^<!--\s*act:block\s+id="/.test((lines[i] || "").trim())) { end = i; break; }
+    }
+    return { id: row.id || null, anchored: false, headerLineIdx: row.lineIdx, contentStart: row.lineIdx, contentEnd: end };
+  }
+  // 锚点内写入唯一出口：updater(innerLines, blk) 返回新行数组（含块头行），返回 null 表示放弃写入。
+  // 无锚点旧块首次写入时惰性补锚点；尾部空行/--- 分隔线留在锚点外。
+  updateProcessBlock(content, locator, updater) {
+    const { lines, map } = this.splitDailySections(content);
+    const proc = map.process;
+    if (!proc) return null;
+    const blk = this.resolveProcessBlock(lines, proc, locator);
+    if (!blk) return null;
+    const inner = lines.slice(blk.contentStart, blk.contentEnd);
+    const nextInner = updater(inner.slice(), blk);
+    if (!nextInner) return null;
+    if (blk.anchored) {
+      if (nextInner.join("\n") === inner.join("\n")) return { content, changed: false, id: blk.id };
+      const out = [...lines.slice(0, blk.contentStart), ...nextInner, ...lines.slice(blk.contentEnd)];
+      return { content: out.join("\n"), changed: true, id: blk.id };
+    }
+    const core = [...nextInner];
+    const tail = [];
+    while (core.length && (core[core.length - 1].trim() === "" || /^-{3,}$/.test(core[core.length - 1].trim()))) {
+      tail.unshift(core.pop());
+    }
+    const id = blk.id || this.newActBlockId();
+    const out = [
+      ...lines.slice(0, blk.contentStart),
+      `<!-- act:block id="${id}" -->`,
+      ...core,
+      "<!-- /act:block -->",
+      ...tail,
+      ...lines.slice(blk.contentEnd)
+    ];
+    return { content: out.join("\n"), changed: true, id };
+  }
   parseProcessHeaderRows(lines, proc) {
     const rows = [];
+    const anchors = this.parseActAnchors(lines, proc);
     for (let i = proc.start + 1; i < proc.end; i++) {
       const hm = lines[i].match(/^(?:[-*]|\d+\.)\s+\[([ xX])\]\s*(.+)$/);
       if (!hm) continue;
       const info = this.cleanTaskText(hm[2]);
       if (!info.text) continue;
-      rows.push({ lineIdx: i, checked: hm[1].toLowerCase() === "x", text: info.text, rest: hm[2] });
+      const anchor = anchors.find((a) => i > a.openIdx && i < a.closeIdx);
+      rows.push({ lineIdx: i, checked: hm[1].toLowerCase() === "x", text: info.text, rest: hm[2], id: anchor ? anchor.id : null });
     }
     return rows;
+  }
+  // 纯函数：给定全文行数组，返回每行的卡片装饰计划（CM-free，可单测）。
+  // 结果数组与 lines 等长：null = 无装饰；{hide:true} = 锚点注释行隐藏；
+  // {state,pos,blockId} = 卡片内容行，pos ∈ first/mid/last。
+  buildBlockLineDecorations(lines) {
+    var result = new Array(lines.length).fill(null);
+    var blocks = actScanBlocks(lines);
+    for (var b = 0; b < blocks.length; b++) {
+      var block = blocks[b];
+      if (block.openIdx >= 0 && block.openIdx < lines.length) result[block.openIdx] = { hide: true, blockId: block.id };
+      if (block.closeIdx >= 0 && block.closeIdx < lines.length) result[block.closeIdx] = { hide: true, blockId: block.id };
+      var state = actBlockStateFromLines(lines, block);
+      var firstIdx = null, lastIdx = null;
+      for (var i = block.openIdx + 1; i < block.closeIdx; i++) {
+        if (i < 0 || i >= lines.length) continue;
+        if ((lines[i] || "").trim() !== "") {
+          if (firstIdx === null) firstIdx = i;
+          lastIdx = i;
+        }
+      }
+      for (var i = block.openIdx + 1; i < block.closeIdx; i++) {
+        if (i < 0 || i >= lines.length) continue;
+        var pos = "mid";
+        if (firstIdx !== null && firstIdx === lastIdx) pos = "single";
+        else if (i === firstIdx) pos = "first";
+        else if (i === lastIdx) pos = "last";
+        result[i] = { state: state, pos: pos, blockId: block.id };
+      }
+    }
+    return result;
+  }
+  // 注册实时预览 CodeMirror 装饰 + 阅读视图 Markdown 后处理器（纯渲染层）
+  registerProcessCardRendering() {
+    ACT_PLUGIN_REF = this;
+    var cmView, cmState;
+    try {
+      cmView = require("@codemirror/view");
+      cmState = require("@codemirror/state");
+    } catch (e) {
+      return;
+    }
+    var EditorView = cmView.EditorView, Decoration = cmView.Decoration, WidgetType = cmView.WidgetType, ViewPlugin = cmView.ViewPlugin;
+    var StateField = cmState.StateField, StateEffect = cmState.StateEffect, Compartment = cmState.Compartment;
+    var self = this;
+
+    class HideAnchorWidget extends WidgetType {
+      toDOM() {
+        var span = document.createElement("span");
+        span.className = "act-anchor-hidden-widget";
+        return span;
+      }
+      ignoreEvent() { return true; }
+      eq() { return true; }
+    }
+
+    ACT_CM_FORCE_EFFECT = StateEffect.define();
+
+    // 锚点注释行始终隐藏（实现细节，与卡片开关无关）；卡片样式由 buildCardLineDecos 单独受开关控制。
+    function build(doc) {
+      var lines = [];
+      for (var n = 1; n <= doc.lines; n++) lines.push(doc.line(n).text);
+      var plan = self.buildBlockLineDecorations(lines);
+      var decors = [];
+      for (var i = 0; i < plan.length; i++) {
+        var p = plan[i];
+        if (!p || !p.hide) continue;
+        var lineNo = i + 1;
+        if (lineNo > doc.lines) break;
+        var line = doc.line(lineNo);
+        var isLast = lineNo >= doc.lines;
+        var from = line.from;
+        var to = isLast ? Math.min(line.to, doc.length) : Math.min(line.to + 1, doc.length);
+        if (to > from) decors.push(Decoration.replace({ widget: new HideAnchorWidget(), block: true }).range(from, to));
+      }
+      decors.sort(function (a, b) { return a.from - b.from || a.to - b.to; });
+      try { return Decoration.set(decors, true); } catch (e) { return Decoration.none; }
+    }
+
+    var field = StateField.define({
+      create: function (state) { return build(state.doc); },
+      update: function (value, tr) {
+        if (tr.docChanged || tr.effects.some(function (e) { return e.is(ACT_CM_FORCE_EFFECT); })) {
+          return build(tr.state.doc);
+        }
+        return value;
+      },
+      provide: function (f) { return EditorView.decorations.from(f); }
+    });
+
+    this.registerEditorExtension(field);
+
+    // 卡片行装饰：用 Decoration.mark 包裹行内容作"存在性标记"（class 由 CM6 渲染管线持续注入，
+    // 不被 HyperMD 擦掉）。不直接给 .cm-line 加 class（会被 HyperMD 擦掉）、也不给 mark 设
+    // display:block（会把一行内被切分的多段 mark 各撑成块行，打碎布局）；视觉由 styles.css 的
+    // .cm-line:has(.act-lp-card-mark...) 选择器打到父 .cm-line 上（:has 基于后代匹配，擦父 class 不影响）。
+    function buildCardLineDecos(doc) {
+      if (!self.settings.renderProcessCards) return Decoration.none;
+      var lines = []; for (var n = 1; n <= doc.lines; n++) lines.push(doc.line(n).text);
+      var plan = self.buildBlockLineDecorations(lines);
+      var decors = [];
+      for (var i = 0; i < plan.length; i++) {
+        var p = plan[i]; if (!p || !p.state) continue;
+        var lineNo = i + 1; if (lineNo > doc.lines) break;
+        var line = doc.line(lineNo);
+        var markCls = "act-lp-card-mark act-lp-card-mark--" + p.state + " act-lp-card-mark--" + p.pos;
+        decors.push(Decoration.mark({ class: markCls, inclusiveStart: true, inclusiveEnd: true }).range(line.from, line.to));
+      }
+      decors.sort(function (a, b) { return a.from - b.from; });
+      try { return Decoration.set(decors, true); } catch (e) { return Decoration.none; }
+    }
+    var cardLineField = StateField.define({
+      create: function (s) { return buildCardLineDecos(s.doc); },
+      update: function (value, tr) {
+        if (tr.docChanged || tr.effects.some(function (e) { return e.is(ACT_CM_FORCE_EFFECT); })) return buildCardLineDecos(tr.state.doc);
+        return value;
+      },
+      provide: function (f) { return EditorView.decorations.from(f); }
+    });
+    this.registerEditorExtension(cardLineField);
+
+    // 实时预览卡片由 cardLineField（Decoration.mark 标记行 + styles.css :has() 给父 .cm-line 上样式）
+    // 负责；切换开关时 dispatch ACT_CM_FORCE_EFFECT 触发该 StateField 重建即可，无需 ViewPlugin。
+
+    this.registerMarkdownPostProcessor(function (el, ctx) {
+      try { self.processCardPostProcessor(el, ctx); } catch (e) {}
+    });
+  }
+  // 阅读视图：Obsidian 会把 <!-- --> 注释从渲染 DOM 中剥离，锚点行变成空 section <div>，
+  // 且部分版本里 ctx.getSectionInfo(el).text 总返回文档前缀、不可靠。因此用 info.lineStart/
+  // lineEnd（0 基，与 actScanBlocks 数组下标一致）配合源文件行内容识别锚点，再把开/闭锚点之间
+  // 的内容 section 包裹成卡片。无锚点则零操作；纯渲染层，不改 md 源文件。
+  getProcessCardFileInfo(sourcePath) {
+    if (!sourcePath) return null;
+    var file = this.app.vault.getAbstractFileByPath(sourcePath);
+    if (!file) return null;
+    var cache = this._ppLineCache || (this._ppLineCache = new Map());
+    var mtime = file.stat ? file.stat.mtime : 0;
+    var hit = cache.get(sourcePath);
+    if (hit && hit.mtime === mtime) return hit;
+    var lines = null;
+    try {
+      var fs = require("fs");
+      var pathMod = require("path");
+      var base = this.app.vault.adapter.basePath;
+      var full = pathMod.join(base, sourcePath);
+      lines = fs.readFileSync(full, "utf8").split("\n");
+    } catch (e) { lines = null; }
+    if (!lines) return null;
+    var rec = { mtime: mtime, lines: lines, blocks: actScanBlocks(lines) };
+    cache.set(sourcePath, rec);
+    return rec;
+  }
+  processCardPostProcessor(el, ctx) {
+    if (!this.settings.renderProcessCards) return;
+    if (!el || !ctx || typeof ctx.getSectionInfo !== "function") return;
+    if (!ctx.sourcePath) return;
+    var info;
+    try { info = ctx.getSectionInfo(el); } catch (e) { return; }
+    if (!info || typeof info.lineStart !== "number") return;
+    // 给每个渲染元素打上源行号（0 基），供阅读视图 _runCardPass 定位回退用。
+    // 实时预览的卡片由 cardLineField（Decoration.mark + styles.css :has()）负责，不依赖后处理器。
+    try {
+      if (el.dataset) { el.dataset.actLs = String(info.lineStart); el.dataset.actLe = String(info.lineEnd); }
+    } catch (e) {}
+    this._scheduleCardPass(ctx.sourcePath);
+  }
+  _scheduleCardPass(sourcePath) {
+    var self = this;
+    var pending = this._ppPending || (this._ppPending = new Set());
+    if (pending.has(sourcePath)) return;
+    pending.add(sourcePath);
+    setTimeout(function () {
+      pending.delete(sourcePath);
+      try { self._runCardPass(sourcePath); } catch (e) {}
+    }, 250);
+  }
+  _buildSectionLineMap(mv) {
+    var map = new Map();
+    try {
+      var sections = mv && mv.previewMode && mv.previewMode.renderer && mv.previewMode.renderer.sections;
+      if (sections && sections.length) {
+        for (var i = 0; i < sections.length; i++) {
+          var sec = sections[i];
+          if (!sec || !sec.el) continue;
+          var st = sec.start, en = sec.end;
+          var sLine = typeof st === "number" ? st : (st && typeof st.line === "number" ? st.line : null);
+          var eLine = typeof en === "number" ? en : (en && typeof en.line === "number" ? en.line : sLine);
+          if (sLine == null || isNaN(sLine)) continue;
+          map.set(sec.el, { s: sLine, e: eLine == null || isNaN(eLine) ? sLine : eLine });
+        }
+      }
+    } catch (e) {}
+    return map;
+  }
+  _sectionRange(el, lineMap) {
+    if (lineMap && lineMap.has(el)) return lineMap.get(el);
+    if (el.dataset && el.dataset.actLs != null) {
+      var s = Number(el.dataset.actLs);
+      var e = el.dataset.actLe != null ? Number(el.dataset.actLe) : s;
+      if (!isNaN(s) && !isNaN(e)) return { s: s, e: e };
+    }
+    return null;
+  }
+  _runCardPass(sourcePath) {
+    if (!this.settings.renderProcessCards) return;
+    var leaves = this.app.workspace.getLeavesOfType("markdown");
+    for (var i = 0; i < leaves.length; i++) {
+      var mv = leaves[i].view;
+      if (!mv || !mv.file || mv.file.path !== sourcePath) continue;
+      var pm = mv.previewMode;
+      var container = pm && pm.containerEl;
+      if (!container) continue;
+      var sizer = container.querySelector(".markdown-preview-sizer") || container;
+      var lineMap = this._buildSectionLineMap(mv);
+      this._wrapBlocksInSizer(sizer, sourcePath, lineMap);
+    }
+  }
+  _wrapBlocksInSizer(sizer, sourcePath, lineMap) {
+    var rec = this.getProcessCardFileInfo(sourcePath);
+    if (!rec || !rec.blocks || !rec.blocks.length) return;
+    var doc = sizer.ownerDocument || document;
+    var blocks = rec.blocks;
+    for (var bi = 0; bi < blocks.length; bi++) {
+      var b = blocks[bi];
+      if (sizer.querySelector('.act-block-card[data-act-card="' + b.id + '"]')) continue;
+      var openEl = null, closeEl = null;
+      var contentEls = [];
+      var bleed = false;
+      var kids = sizer.children;
+      for (var ci = 0; ci < kids.length; ci++) {
+        var c = kids[ci];
+        if (c.classList && c.classList.contains("act-block-card")) continue;
+        var rng = this._sectionRange(c, lineMap);
+        if (!rng) continue;
+        var s = rng.s, e = rng.e;
+        // 独立开锚点 section（整行即开锚点）
+        if (s === b.openIdx && e === b.openIdx) { openEl = c; continue; }
+        // 独立闭锚点 section（整行即闭锚点）
+        if (s === b.closeIdx && e === b.closeIdx) { closeEl = c; continue; }
+        // 与块内容区间 (openIdx, closeIdx) 有重叠即为内容（兼容锚点与内容被合并到同一 section）
+        if (s <= b.closeIdx - 1 && e >= b.openIdx + 1) {
+          contentEls.push(c);
+          // 该 section 越过当前块边界（与邻块合并），无法干净切分 → 跳过此块，降级为原生渲染
+          if (s < b.openIdx || e > b.closeIdx) bleed = true;
+          continue;
+        }
+      }
+      if (bleed || contentEls.length === 0) continue;
+      var state = actBlockStateFromLines(rec.lines, b);
+      var card = doc.createElement("div");
+      card.className = "act-block-card act-block-card--" + state;
+      card.setAttribute("data-act-card", b.id);
+      card.setAttribute("data-act-state", state);
+      card.setAttribute("data-act-card-processed", "1");
+      var ref = openEl || contentEls[0];
+      var parent = ref.parentNode;
+      if (!parent) continue;
+      parent.insertBefore(card, ref);
+      for (var k = 0; k < contentEls.length; k++) card.appendChild(contentEls[k]);
+      if (openEl && openEl.parentNode === parent) parent.removeChild(openEl);
+      if (closeEl && closeEl.parentNode === parent) parent.removeChild(closeEl);
+    }
+  }
+  // 切换开关后刷新已打开的 Markdown 视图。
+  // 实时预览：dispatch ACT_CM_FORCE_EFFECT 重建装饰；
+  // 阅读视图：此版本 Obsidian 的 previewMode.rerender() / mode 切换 / 同文件 reopen 都不会
+  // 重新触发 MarkdownPostProcessor，因此不靠重渲染——ON 时用 renderer.sections 的行号直接
+  // 包裹，OFF 时直接把卡片解包移除。
+  rerenderProcessCardViews() {
+    if (ACT_CM_FORCE_EFFECT && this.app && this.app.workspace) {
+      try {
+        this.app.workspace.iterateAllLeaves(function (leaf) {
+          var view = leaf && leaf.view;
+          var cm = view && view.editor && view.editor.cm;
+          if (cm && cm.dispatch) {
+            try { cm.dispatch({ effects: ACT_CM_FORCE_EFFECT.of(null) }); } catch (e) {}
+          }
+        });
+      } catch (e) {}
+    }
+    try {
+      var MarkdownView = import_obsidian.MarkdownView;
+      var leaves = this.app.workspace.getLeavesOfType("markdown");
+      for (var i = 0; i < leaves.length; i++) {
+        var mv = leaves[i].view;
+        if (!(mv instanceof MarkdownView) || !mv || !mv.file) continue;
+        var pm = mv.previewMode;
+        var container = pm && pm.containerEl;
+        if (!container) continue;
+        if (this.settings.renderProcessCards) {
+          var sizer = container.querySelector(".markdown-preview-sizer") || container;
+          this._wrapBlocksInSizer(sizer, mv.file.path, this._buildSectionLineMap(mv));
+        } else {
+          var cards = container.querySelectorAll(".act-block-card");
+          for (var ci = 0; ci < cards.length; ci++) {
+            var card = cards[ci];
+            var parent = card.parentNode;
+            if (!parent) continue;
+            while (card.firstChild) parent.insertBefore(card.firstChild, card);
+            parent.removeChild(card);
+          }
+        }
+      }
+    } catch (e) {}
   }
   // ============ 飞书快记（手机发群消息，电脑开机后拉取归位） ============
   larkQuick() {
@@ -6260,7 +6697,7 @@ ${report}
     const blocks = [];
     // v3.0：播种只带任务标题（含行内标签），子任务与过程笔记留在原日报
     const pushSrc = (src) => {
-      blocks.push(`- [ ] ${src.rawText.trim()}`, "");
+      blocks.push(`<!-- act:block id="${this.newActBlockId()}" -->`, `- [ ] ${src.rawText.trim()}`, "<!-- /act:block -->", "");
     };
     const pushGroup = (title, list) => {
       if (list.length === 0) return;
@@ -6356,7 +6793,9 @@ ${report}
         break;
       }
     }
-    const blockLines = [...additions.map((t) => `- [ ] ${t.rawText.trim()}`), ""];
+    const blockLines = [];
+    for (const t of additions) blockLines.push(`<!-- act:block id="${this.newActBlockId()}" -->`, `- [ ] ${t.rawText.trim()}`, "<!-- /act:block -->");
+    blockLines.push("");
     if (insertAt > proc.start + 1 && lines[insertAt - 1].trim() !== "") blockLines.unshift("");
     const nextLines = [...lines.slice(0, insertAt), ...blockLines, ...lines.slice(insertAt)];
     const next = nextLines.join("\n");
@@ -6447,8 +6886,8 @@ ${report}
     let outcomeChanged = false;
     if (options.promptResult && newlyDone.length) {
       for (const row of newlyDone) {
-        const result = await this.promptCompletionResult(dailyFile, row.text, content);
-        if (result) outcomeChanged = await this.appendCompletionResult(dailyFile, row.text, result.text, result.evidence) || outcomeChanged;
+        const result = await this.promptCompletionResult(dailyFile, row.text, content, row.id || null);
+        if (result) outcomeChanged = await this.appendCompletionResult(dailyFile, row.text, result.text, result.evidence, row.id || null) || outcomeChanged;
       }
     }
     if (!frozen && outcomeChanged) await this.refreshWeeklyDetailsForDate(dateKey);
@@ -6456,9 +6895,9 @@ ${report}
       await this.refreshMonthlySummaryForDate(dateKey).catch((e) => console.warn("[ACT] 月报素材刷新失败", e));
     }
   }
-  promptCompletionResult(dailyFile, taskText, content) {
+  promptCompletionResult(dailyFile, taskText, content, blockId = null) {
     const evidence = this.dailyEvidenceCandidates(content);
-    const selected = this.collectTaskEvidence(content, taskText);
+    const selected = this.collectTaskEvidence(content, taskText, blockId);
     return new Promise((resolve) => {
       const modal = new CompletionResultModal(this.app, taskText, resolve, evidence, selected);
       modal.open();
@@ -6479,58 +6918,52 @@ ${report}
     while ((match = markdownRe.exec(content))) add(match[1] || match[2]);
     return [...found];
   }
-  collectTaskEvidence(content, taskText) {
+  collectTaskEvidence(content, taskText, blockId = null) {
     const { lines, map } = this.splitDailySections(content);
     const proc = map.process;
     if (!proc) return [];
-    const headers = this.parseProcessHeaderRows(lines, proc);
-    let index = headers.findIndex((h) => h.text === taskText && h.checked);
-    if (index < 0) index = headers.findIndex((h) => h.text === taskText);
-    if (index < 0) return [];
-    const end = index + 1 < headers.length ? headers[index + 1].lineIdx : proc.end;
-    return this.dailyEvidenceCandidates(lines.slice(headers[index].lineIdx + 1, end).join("\n"));
+    const blk = this.resolveProcessBlock(lines, proc, { id: blockId, taskText });
+    if (!blk) return [];
+    return this.dailyEvidenceCandidates(lines.slice(blk.headerLineIdx + 1, blk.contentEnd).join("\n"));
   }
   formatEvidenceLink(path) {
     return /\.(?:png|jpe?g|gif|webp|bmp|svg)$/i.test(path) ? `![[${path}]]` : `[[${path}]]`;
   }
-  async appendCompletionResult(dailyFile, taskText, result, evidence = []) {
+  async appendCompletionResult(dailyFile, taskText, result, evidence = [], blockId = null) {
     const text = String(result || "").trim();
     const resultLines = text ? text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) : [];
     const links = [...new Set(evidence)].map((item) => this.formatEvidenceLink(item));
     if (!resultLines.length && !links.length) return false;
     const content = await this.app.vault.read(dailyFile);
-    const { lines, map } = this.splitDailySections(content);
-    const proc = map.process;
-    if (!proc) return false;
-    const headers = this.parseProcessHeaderRows(lines, proc);
-    let rowIndex = headers.findIndex((h) => h.text === taskText && h.checked);
-    if (rowIndex < 0) rowIndex = headers.findIndex((h) => h.text === taskText);
-    if (rowIndex < 0) return false;
-    const row = headers[rowIndex];
-    const blockEnd = rowIndex + 1 < headers.length ? headers[rowIndex + 1].lineIdx : proc.end;
-    const blockLines = lines.slice(row.lineIdx + 1, blockEnd);
-    const existingResults = [];
-    for (let i = 0; i < blockLines.length; i++) {
-      const match = blockLines[i].match(/^> \[[^\]]+\] 结果：(.*)$/);
-      if (!match) continue;
-      const parts = [match[1]];
-      for (let j = i + 1; j < blockLines.length && /^> /.test(blockLines[j]) && !/^> (?:\[[^\]]+\]|证据：)/.test(blockLines[j]); j++) {
-        parts.push(blockLines[j].replace(/^> /, ""));
+    // 锚点优先定位（弹窗打开期间用户改任务名/同名任务均不错位）；无锚点旧块保存时惰性补锚点
+    const outcome = this.updateProcessBlock(content, { id: blockId, taskText }, (inner) => {
+      let h = inner.findIndex((l) => /^(?:[-*]|\d+\.)\s+\[[ xX]\]/.test(l));
+      if (h < 0) h = 0;
+      const blockLines = inner.slice(h + 1);
+      const existingResults = [];
+      for (let i = 0; i < blockLines.length; i++) {
+        const match = blockLines[i].match(/^> \[[^\]]+\] 结果：(.*)$/);
+        if (!match) continue;
+        const parts = [match[1]];
+        for (let j = i + 1; j < blockLines.length && /^> /.test(blockLines[j]) && !/^> (?:\[[^\]]+\]|证据：)/.test(blockLines[j]); j++) {
+          parts.push(blockLines[j].replace(/^> /, ""));
+        }
+        existingResults.push(parts.join("\n"));
       }
-      existingResults.push(parts.join("\n"));
-    }
-    const resultExists = resultLines.length > 0 && existingResults.includes(resultLines.join("\n"));
-    const evidenceLines = blockLines.filter((line) => line.startsWith("> 证据："));
-    const missingLinks = links.filter((link) => !evidenceLines.some((line) => line.includes(link)));
-    const additions = [];
-    if (resultLines.length && !resultExists) {
-      additions.push(`> [${formatTime(/* @__PURE__ */ new Date())}] 结果：${resultLines[0]}`);
-      additions.push(...resultLines.slice(1).map((line) => `> ${line}`));
-    }
-    if (missingLinks.length) additions.push(`> 证据：${missingLinks.join("、")}`);
-    if (!additions.length) return false;
-    lines.splice(row.lineIdx + 1, 0, ...additions);
-    await this.app.vault.modify(dailyFile, lines.join("\n"));
+      const resultExists = resultLines.length > 0 && existingResults.includes(resultLines.join("\n"));
+      const evidenceLines = blockLines.filter((line) => line.startsWith("> 证据："));
+      const missingLinks = links.filter((link) => !evidenceLines.some((line) => line.includes(link)));
+      const additions = [];
+      if (resultLines.length && !resultExists) {
+        additions.push(`> [${formatTime(/* @__PURE__ */ new Date())}] 结果：${resultLines[0]}`);
+        additions.push(...resultLines.slice(1).map((line) => `> ${line}`));
+      }
+      if (missingLinks.length) additions.push(`> 证据：${missingLinks.join("、")}`);
+      if (!additions.length) return null;
+      return [...inner.slice(0, h + 1), ...additions, ...blockLines];
+    });
+    if (!outcome || !outcome.changed) return false;
+    await this.app.vault.modify(dailyFile, outcome.content);
     return true;
   }
   async insertCommonTaskTemplate(templateId, date = /* @__PURE__ */ new Date()) {
@@ -8591,6 +9024,13 @@ var ActWorkspaceSettingTab = class extends import_obsidian.PluginSettingTab {
     });
   }
   renderTimeTab(container) {
+    new import_obsidian.Setting(container).setName("过程块卡片化渲染").setDesc("把日报「过程」区带锚点的任务块渲染为卡片，更美观；仅影响显示，不改动笔记内容。关闭即回到原生 markdown。").addToggle((toggle) => {
+      toggle.setValue(!!this.plugin.settings.renderProcessCards).onChange(async (value) => {
+        this.plugin.settings.renderProcessCards = value;
+        await this.plugin.saveSettings();
+        this.plugin.rerenderProcessCardViews();
+      });
+    });
     new import_obsidian.Setting(container).setName("\u5468\u671F\u5212\u5206\u65B9\u5F0F").setDesc("\u6309\u5B63\u5EA6\u6708\u4EFD\uFF081-3/4-6/7-9/10-12\u6708\uFF09\u6216\u4E25\u683C\u6BCF 12 \u5468\u5212\u5206").addDropdown((dropdown) => {
       dropdown.addOption("monthly", "\u6309\u5B63\u5EA6\u6708\u4EFD\uFF08\u63A8\u8350\uFF09");
       dropdown.addOption("weekly", "\u4E25\u683C 12 \u5468");
