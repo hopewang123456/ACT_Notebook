@@ -1,11 +1,10 @@
 /* ============================================================
-   ACT Workspace — Payview SaaS Style
-   方向: 白色画布 + 深绿主色 + 柔和阴影 + 现代 SaaS 仪表盘
-   参考: Payview Task Management Platform
+   ACT 工作台 — 四季氛围与柔和层次
+   此文件是插件样式唯一来源；组件共享间距、边界和状态色。
    ============================================================ */
 
-.act-root {
-  --act-bg: #F4F6F3;
+:root {
+  --act-bg: #F7F9F4;
   --act-card: #FFFFFF;
   --act-card-dark: #1B3A2D;
   --act-green: #40916C;
@@ -32,20 +31,72 @@
   --act-warm-blue-border: #D4E2F5;
   --act-warm-pink: #FFF0F0;
   --act-warm-pink-border: #F5D4D4;
-  --act-r: 20px;
+  /* v3.12.29 A2：顶层卡片 20–24 → 22；其余刻度见下 */
+  --act-r: 22px;
   --act-r-sm: 14px;
+  /* 圆角刻度：xs 按钮/输入框（12–14），sm 卡片内面板/大按钮，md 次级容器（14–16），lg 顶层卡片/弹窗（20–24） */
+  --act-r-xs: 12px;
+  --act-r-md: 16px;
+  --act-r-lg: 24px;
   --act-font: Inter, "SF Pro Text", -apple-system, system-ui, "Noto Sans SC", sans-serif;
   --act-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
-
+  /* v3.12.29 A2：四季 iOS 质感刻度——间距 / 字号 / 动效 / emoji 字体。组件只引用这些 token */
+  --act-sp-1: 4px;
+  --act-sp-2: 8px;
+  --act-sp-3: 12px;
+  --act-sp-4: 16px;
+  --act-sp-5: 24px;
+  --act-fs-title: clamp(24px, 2.4cqi, 30px);
+  --act-fs-body: 15.5px;
+  --act-fs-note: 12.5px;
+  --act-dur-switch: 200ms;
+  --act-dur-feedback: 150ms;
+  --act-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --act-emoji-font: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", "Segoe UI Symbol", sans-serif;
+}
+/* v3.12.29 A2：表面四层。必须在 body / .act-root 上重新声明：自定义属性里的 var() 在声明处求值后再继承，
+   只写在 :root 会把浅色 --act-card 固化下来，导致深色 / 季节主题下表面仍是白色 */
+:root,
+body,
+.act-root {
+  --act-surface-canvas: var(--act-bg);
+  --act-surface-card: var(--act-card);
+  --act-surface-group: color-mix(in srgb, var(--act-card) 72%, var(--act-bg));
+  --act-surface-modal: var(--act-card);
+}
+.act-root {
   min-height: 100%;
-  padding: 32px;
+  padding: clamp(16px, 3%, 32px);
   color: var(--act-text);
   font-family: var(--act-font);
-  font-size: 14px;
+  font-size: var(--act-fs-body);
   line-height: 1.5;
-  background: var(--act-bg);
+  background: var(--act-surface-canvas);
   overflow-y: auto;
   -webkit-font-smoothing: antialiased;
+  container: act-workbench / inline-size;
+}
+/* v3.12.29 A1：emoji 用系统彩色字体（Apple Color Emoji / Segoe UI Emoji / Noto Color Emoji 回退），桌面与手机字形可不同但基线稳定、不抖动 */
+.act-emoji,
+.act-emoji-glyph,
+.act-tab-icon.act-emoji-glyph,
+.act-home-season {
+  font-family: var(--act-emoji-font);
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1;
+}
+.act-home-season {
+  display: inline-block;
+  margin-right: 2px;
+  font-size: 14px;
+  vertical-align: -1px;
+}
+
+.act-root :is(button, a, summary, input, select, textarea):focus-visible,
+.act-daily-ui :is(button, a, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--act-green);
+  outline-offset: 3px;
 }
 
 .act-root *,
@@ -59,14 +110,14 @@
   text-decoration: none;
 }
 
-/* ========= OVERVIEW CARD — 绿色虚线边框，参考 Payview Profile Card ========= */
+/* ========= 顶部日期与工具入口 ========= */
 .act-overview {
   max-width: 1480px;
   margin: 0 auto 20px;
-  padding: 20px 24px;
-  border: 2px dashed var(--act-green-muted);
+  padding: 0;
+  border: 0;
   border-radius: var(--act-r);
-  background: var(--act-card);
+  background: transparent;
   box-shadow: var(--act-shadow-sm);
 }
 
@@ -101,6 +152,15 @@
   min-width: 0;
 }
 
+.act-ov-skills-hint {
+  flex: 1 0 100%;
+  width: 100%;
+  margin-bottom: 4px;
+  color: var(--act-text-faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .act-ov-skill {
   padding: 5px 12px;
   border: 1.5px solid var(--act-border-strong);
@@ -121,7 +181,407 @@
   border-color: var(--act-green-muted);
 }
 
-/* ========= TABS — 药丸形导航，参考 Payview 顶部 ========= */
+.act-home-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 1480px;
+  margin: 0 auto 14px;
+  padding: var(--act-sp-4) var(--act-sp-5);
+  border: 1px solid var(--act-border);
+  border-radius: var(--act-r-lg);
+  background: color-mix(in srgb, var(--act-surface-card) 78%, transparent);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: var(--act-shadow-sm);
+}
+.act-home-title {
+  margin: 0;
+  color: var(--act-text);
+  /* v3.12.29 A2：页头 24–30 CSS px 按容器收敛 */
+  font-size: var(--act-fs-title);
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.act-home-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--act-text-soft);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.act-home-date { white-space: nowrap; }
+/* 统计与日期分层：左侧细线分隔、正文色加粗，便于一眼读到重点/待跟进 */
+.act-home-stats {
+  padding-left: 10px;
+  border-left: 1px solid var(--act-border-strong);
+  color: var(--act-text);
+  font-weight: 600;
+}
+.act-home-stats:empty { display: none; }
+.act-home-actions,
+.act-today-actions,
+.act-followup-item-actions,
+.act-report-materials-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.act-home-actions button,
+.act-today-actions button,
+.act-followup-item-actions button,
+.act-report-materials-actions button,
+.act-task-menu-trigger {
+  height: auto;
+  /* v3.12.29 A2：桌面紧凑操作 34px 高、12px 圆角；触屏在下方 pointer: coarse 规则里抬到 44px */
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--act-border);
+  border-radius: var(--act-r-xs);
+  background: var(--act-surface-card);
+  color: var(--act-text-soft);
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background var(--act-dur-feedback) var(--act-ease), color var(--act-dur-feedback) var(--act-ease), border-color var(--act-dur-feedback) var(--act-ease), transform var(--act-dur-feedback) var(--act-ease);
+}
+.act-home-actions button:active,
+.act-today-actions button:active,
+.act-followup-item-actions button:active,
+.act-report-materials-actions button:active {
+  transform: scale(0.98);
+}
+/* v3.12.29 A1：首页唯一主操作「✍️ 记录」——季节强调色实心胶囊（与选中页签同色），其余入口低强调 */
+.act-home-actions .act-home-record.mod-cta {
+  padding: 7px 16px;
+  border-color: transparent;
+  border-radius: 14px;
+  background: var(--act-card-dark);
+  color: var(--act-text-inv);
+  font-weight: 700;
+  box-shadow: var(--act-shadow-sm);
+}
+.act-home-actions .act-home-record.mod-cta:hover {
+  background: var(--act-green-deep);
+  color: var(--act-text-inv);
+}
+.act-home-actions .act-home-ai {
+  border-color: var(--act-warm-blue-border);
+  background: var(--act-warm-blue);
+  color: var(--act-text);
+}
+/* v3.12.36 T09：手机首屏快捷动作（记进展 / 问ACT）——两枚等宽、44px 触控高度；仅手机运行时渲染 */
+.act-home-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.act-home-quick button {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--act-border);
+  border-radius: 14px;
+  background: var(--act-surface-card);
+  color: var(--act-text);
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: var(--act-shadow-sm);
+}
+.act-home-quick .act-home-quick-note {
+  border-color: var(--act-warm-blue-border);
+  background: var(--act-warm-blue);
+}
+.act-home-quick .act-home-quick-ask {
+  border-color: var(--act-green-border, var(--act-border));
+  background: var(--act-green-soft, var(--act-surface-card));
+}
+/* 次级分组表面：卡片内分组 / 面板 */
+.act-surface-group {
+  padding: var(--act-sp-3);
+  border-radius: var(--act-r-md);
+  background: var(--act-surface-group);
+}
+.act-home-actions button:hover,
+.act-today-actions button:hover,
+.act-followup-item-actions button:hover,
+.act-report-materials-actions button:hover,
+.act-task-menu-trigger:hover {
+  color: var(--act-green-deep);
+  background: var(--act-green-light);
+  border-color: var(--act-green-muted);
+}
+/* v3.12.17 F05：回顾页「汇报素材」—— 刷新素材 / 预览 / 复制给AI / 查看原报表 + 范围 / 数据源 / 项目 */
+.act-report-materials-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.act-report-materials-head .act-report-kind {
+  min-height: 26px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: var(--act-text-faint);
+}
+.act-report-materials-head .act-report-kind.is-active {
+  color: var(--act-green-deep);
+  border-color: var(--act-green-muted);
+  background: var(--act-green-light);
+}
+.act-report-materials-meta {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.act-report-meta-line {
+  color: var(--act-text-soft);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+.act-report-materials-status {
+  margin-top: 8px;
+}
+/* v3.12.16 F02：跟进项的约期 / 最近联系 */
+.act-followup-item-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.act-followup-meta-text {
+  color: var(--act-text-faint);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.act-followup-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--act-border);
+  border-radius: 999px;
+  background: var(--act-bg-muted, var(--act-card));
+  color: var(--act-text-soft);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.act-followup-chip.is-due {
+  border-color: var(--act-green-muted);
+  color: var(--act-green-deep);
+  background: var(--act-green-light);
+}
+.act-followup-group.is-upcoming .act-followup-heading,
+.act-followup-item.is-upcoming .act-followup-item-text {
+  color: var(--act-text-faint);
+}
+.act-home-actions button.mod-cta {
+  background: var(--act-green-deep);
+  color: var(--act-card);
+  border-color: transparent;
+}
+.act-tools,
+.act-secondary {
+  max-width: 1480px;
+  width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+}
+.act-tools > summary,
+.act-secondary > summary,
+.act-completed > summary {
+  padding: 10px 0;
+  color: var(--act-text-soft);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.act-tools[open] > summary,
+.act-secondary[open] > summary,
+.act-completed[open] > summary {
+  margin-bottom: 10px;
+}
+.act-tools .act-ov-skills { padding: 0 0 12px; }
+.act-secondary > .act-section + .act-section { margin-top: 16px; }
+.act-today-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.act-today-heading {
+  margin: 16px 0 6px;
+  color: var(--act-text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+.act-today-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--act-border);
+}
+.act-today-row:last-child { border-bottom: 0; }
+.act-today-content { flex: 1 1 220px; min-width: 0; }
+.act-today-title {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--act-text);
+  font-size: 15px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+button.act-today-title {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-weight: 550;
+  box-shadow: none;
+  cursor: pointer;
+  max-width: 100%;
+  white-space: normal;
+}
+.act-today-meta {
+  color: var(--act-text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.act-today-empty {
+  padding: 20px 0;
+  color: var(--act-text-soft);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.act-completed { margin-top: 12px; }
+.act-completed .act-today-title { color: var(--act-text-soft); }
+.act-followup-board > .act-small-action {
+  position: static;
+  align-self: flex-start;
+  margin-bottom: 10px;
+}
+.act-followup-item-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.act-followup-item-actions { margin-top: 8px; }
+
+.act-daily-ui *,
+.act-daily-ui *::before,
+.act-daily-ui *::after { box-sizing: border-box; }
+.act-daily-ui__quick-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.act-daily-ui .act-daily-ui__quick-actions .act-daily-ui__mini,
+.act-daily-ui .act-task-menu-trigger,
+.act-daily-ui .act-daily-ui__state-trigger {
+  width: auto;
+  min-width: 32px;
+  height: auto;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--act-border);
+  border-radius: var(--act-r-xs);
+  color: var(--act-text-soft);
+  background: var(--act-card);
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: none;
+  cursor: pointer;
+}
+.act-daily-ui__state-trigger:hover,
+.act-daily-ui .act-daily-ui__quick-actions .act-daily-ui__mini:hover {
+  background: var(--act-green-light);
+  color: var(--act-green-deep);
+}
+.act-daily-ui__state-trigger.is-state-blocked {
+  color: var(--text-warning, #946200);
+  background: color-mix(in srgb, var(--text-warning, #946200) 8%, var(--act-card));
+}
+/* v3.12.18 等部署：与等外部（橙色 = 要催人）区分，蓝色系 = 等环境 / 发版 */
+.act-daily-ui__state-trigger.is-state-blocked.is-deploy {
+  color: var(--act-blue);
+  background: var(--act-warm-blue);
+}
+.act-followup-item.is-deploy {
+  border-left-color: var(--act-warm-blue-border);
+}
+.act-daily-ui__state-trigger.is-state-partial {
+  color: var(--act-green-deep);
+  background: var(--act-green-light);
+}
+.act-daily-ui__task-focus {
+  outline: 2px solid var(--act-green);
+  outline-offset: 3px;
+}
+.act-daily-ui__card:not(.is-expanded) > .act-daily-ui__subs,
+.act-daily-ui__card:not(.is-expanded) > .act-daily-ui__notes,
+.act-daily-ui__card.is-expanded > .act-daily-ui__preview {
+  display: none;
+}
+.act-daily-ui__preview {
+  min-width: 0;
+  margin: 6px 0 0 22px;
+  color: var(--act-text-soft);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+/* v3.12.18：折叠预览里的笔记截图缩略图（可点开放大），行内小图不撑破两行摘要 */
+.act-daily-ui .act-daily-ui__preview.has-thumb {
+  display: block;
+  white-space: normal;
+}
+.act-daily-ui .act-daily-ui__preview .act-daily-ui__note-img {
+  display: inline-block;
+  height: 44px;
+  width: auto;
+  max-width: 120px;
+  max-height: 44px;
+  margin: 2px 4px 0 0;
+  border-radius: var(--act-r-sm, 4px);
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+@container act-daily (max-width: 520px) {
+  .act-daily-ui .act-daily-ui__plan-head,
+  .act-daily-ui .act-daily-ui__card-head { gap: 6px; }
+  .act-daily-ui .act-daily-ui__plan-title,
+  .act-daily-ui .act-daily-ui__card-title { flex-basis: calc(100% - 56px); }
+  .act-daily-ui .act-daily-ui__quick-actions { gap: 4px; }
+  .act-daily-ui .act-daily-ui__list .act-daily-ui__carry-snap { margin-left: 12px; }
+}
+
+/* ========= 主导航 ========= */
 .act-tabs {
   display: flex;
   gap: 6px;
@@ -132,10 +592,18 @@
   border-radius: 999px;
   background: var(--act-card);
   box-shadow: var(--act-shadow-sm);
+  /* 窄栏：页签横向可滚而不越界，隐藏滚动条保持胶囊外观 */
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
+.act-tabs::-webkit-scrollbar { display: none; }
 
 .act-tab {
+  position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 4px;
   padding: 10px 18px;
@@ -145,11 +613,44 @@
   color: var(--act-text-faint);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: none !important;
   transition: all 0.2s ease;
 }
 .act-tab-icon { font-size: 14px; }
+.act-tab-icon svg { width: 16px; height: 16px; }
+/* v3.12.29 A1：emoji 页签图标——系统彩色字体 18px，与文字同一基线，不占固定宽度以免字形差异抖动 */
+.act-tab--emoji { gap: 6px; padding-left: 16px; padding-right: 16px; }
+.act-tab--emoji .act-tab-icon.act-emoji-glyph {
+  display: inline-block;
+  font-size: 18px;
+  line-height: 1;
+  transform: translateY(0.5px);
+}
+.act-tab--emoji::after { left: 16px; right: 16px; }
+.act-tab::after {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--act-green);
+  opacity: 0;
+  transform: scaleX(0.35);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+.act-tab.is-active::after {
+  background: var(--act-text-inv);
+  opacity: 1;
+  transform: scaleX(1);
+}
+.act-tab:active {
+  transform: scale(0.97);
+}
 .act-tab-label { letter-spacing: 0.3px; }
 
 .act-tab:hover {
@@ -172,7 +673,7 @@
   gap: 8px;
   padding: 10px 14px;
   border: 1.5px solid var(--act-border-strong) !important;
-  border-radius: 999px !important;
+  border-radius: var(--act-r-sm) !important;
   background: var(--act-card) !important;
   color: var(--act-text) !important;
   font-size: 13px;
@@ -185,7 +686,7 @@
   background: var(--act-green) !important;
   color: var(--act-text-inv) !important;
   border-color: var(--act-green) !important;
-  box-shadow: 0 4px 12px rgba(64, 145, 108, 0.2);
+  box-shadow: 0 4px 12px var(--act-green, rgba(64,145,108,0.2));
 }
 
 .act-action-icon {
@@ -205,9 +706,10 @@
 .act-action-label {
   display: inline-block !important;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.4;
 }
 
 /* ========= TAB BODY ========= */
@@ -224,10 +726,34 @@
   box-shadow: none;
 }
 
+.act-tab-body.is-entering {
+  animation: act-tab-enter 180ms ease-out;
+}
+.act-tab-body.is-preparing {
+  opacity: 0;
+  pointer-events: none;
+}
+.act-tab-body.is-entering.from-right { --act-tab-enter-x: 12px; }
+.act-tab-body.is-entering.from-left { --act-tab-enter-x: -12px; }
+.act-tab-body.is-leaving {
+  pointer-events: none;
+  animation: act-tab-leave 120ms ease-in both;
+}
+.act-tab-body.is-leaving.to-left { --act-tab-exit-x: -10px; }
+.act-tab-body.is-leaving.to-right { --act-tab-exit-x: 10px; }
+@keyframes act-tab-enter {
+  from { opacity: 0; transform: translateX(var(--act-tab-enter-x, 8px)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes act-tab-leave {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(var(--act-tab-exit-x, -4px)); }
+}
+
 /* ========= PANELS ========= */
 .act-panel-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -245,10 +771,11 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 24px;
+  /* v3.12.29 A2：同层卡片统一 24 内距（窄容器 16），圆角 22 */
+  padding: var(--act-sp-5);
   border: 1px solid var(--act-border);
   border-radius: var(--act-r);
-  background: var(--act-card);
+  background: var(--act-surface-card);
   color: var(--act-text);
   box-shadow: var(--act-shadow);
 }
@@ -350,7 +877,7 @@
   right: 18px;
   padding: 6px 14px;
   border: 1px solid var(--act-border-strong);
-  border-radius: 999px;
+  border-radius: var(--act-r-xs);
   background: var(--act-card);
   color: var(--act-green-deep);
   font-size: 12px;
@@ -1065,7 +1592,7 @@
 }
 
 .act-progress-task.is-active {
-  box-shadow: 0 0 0 2px rgba(64, 145, 108, 0.2);
+  box-shadow: 0 0 0 2px var(--act-green, rgba(64,145,108,0.2));
   border-left: 3px solid var(--act-green) !important;
 }
 
@@ -1237,7 +1764,7 @@
 
 .act-progress-input:focus {
   border-color: var(--act-green);
-  box-shadow: 0 0 0 3px rgba(64, 145, 108, 0.15);
+  box-shadow: 0 0 0 3px var(--act-green, rgba(64,145,108,0.15));
   outline: none;
 }
 
@@ -1826,7 +2353,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
+  min-height: 32px;
   padding: 0 11px;
   border: 1px solid rgba(255, 255, 255, 0.20) !important;
   border-radius: 999px !important;
@@ -1874,43 +2401,70 @@
   overflow-wrap: anywhere;
 }
 
-/* ========= MODAL — 硬编码颜色（Modal 在 .act-root 外部，CSS 变量不可用） ========= */
+/* ========= MODAL — 变量由 :root / body 主题块提供，覆盖 .act-root 外部弹窗 ========= */
 .act-modal {
   padding: 6px !important;
-  color: #1B4332 !important;
+  color: var(--act-text) !important;
   font-family: Inter, "SF Pro Text", -apple-system, system-ui, "Noto Sans SC", sans-serif !important;
-  background: #FFFFFF !important;
+  background: var(--act-card) !important;
 }
 
 .act-note-modal,
-.modal:has(.act-modal) {
+.modal:has(.act-modal),
+.modal:has(.act-record) {
   opacity: 1 !important;
-  border: 1px solid rgba(45, 106, 79, 0.15) !important;
-  border-radius: 20px !important;
-  background: #FFFFFF !important;
+  border: 1px solid var(--act-green-deep, rgba(45,106,79,0.15)) !important;
+  border-radius: var(--act-r-lg) !important;
+  background: var(--act-surface-modal) !important;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.12) !important;
 }
 
 .act-note-modal .modal-content,
-.modal:has(.act-modal) .modal-content {
-  background: #FFFFFF !important;
-  color: #1B4332 !important;
+.modal:has(.act-modal) .modal-content,
+.modal:has(.act-record) .modal-content {
+  background: var(--act-surface-modal) !important;
+  color: var(--act-text) !important;
 }
+/* v3.12.29 A2：记录弹窗（任务 / 进展 / 闪念）——与输入弹窗同一表面层 / 圆角 / 内距；输入框 ≥ 16px、按钮 12px 圆角 */
+.modal:has(.act-record) .modal-content { padding: var(--act-sp-5); }
+.modal:has(.act-record) .modal-close-button { color: var(--act-text-faint); }
+.act-record__text {
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 14px;
+  border: 1px solid var(--act-border-strong);
+  border-radius: var(--act-r-md);
+  background: var(--act-surface-group);
+  color: var(--act-text);
+  font-family: var(--act-font);
+  font-size: 16px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.act-record__text:focus { border-color: var(--act-green); background: var(--act-surface-card); }
+.act-record__actions button {
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: var(--act-r-xs);
+  font-size: 13px;
+}
+.theme-dark .modal:has(.act-record) .modal-content { background: var(--act-card) !important; }
+.theme-dark .act-record__text { background: color-mix(in srgb, var(--act-card) 70%, var(--act-bg)); }
 
 .act-note-modal .modal-title,
 .modal:has(.act-modal) .modal-title {
-  color: #1B4332 !important;
+  color: var(--act-text) !important;
 }
 
 .act-note-modal .modal-close-button,
 .modal:has(.act-modal) .modal-close-button {
-  color: #8FA39B !important;
+  color: var(--act-text-faint) !important;
   opacity: 1 !important;
 }
 
 .act-modal h2 {
   margin: 0 0 14px;
-  color: #1B4332 !important;
+  color: var(--act-text) !important;
   font-size: 18px;
   font-weight: 700;
   line-height: 1.25;
@@ -1925,15 +2479,15 @@
   width: 100%;
   margin: 10px 0;
   padding: 12px 14px;
-  border: 1.5px solid rgba(45, 106, 79, 0.20) !important;
+  border: 1.5px solid var(--act-green-deep, rgba(45,106,79,0.20)) !important;
   border-radius: 12px !important;
-  background: #F4F6F3 !important;
-  color: #1B4332 !important;
+  background: var(--act-bg) !important;
+  color: var(--act-text) !important;
   font-family: Inter, "SF Pro Text", -apple-system, system-ui, "Noto Sans SC", sans-serif;
   font-size: 14px;
   line-height: 1.5;
   opacity: 1 !important;
-  caret-color: #2D6A4F !important;
+  caret-color: var(--act-green-deep) !important;
   appearance: none !important;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -1942,7 +2496,7 @@
 .act-note-modal textarea.act-input::placeholder,
 .modal:has(.act-modal) input.act-input::placeholder,
 .modal:has(.act-modal) textarea.act-input::placeholder {
-  color: #8FA39B !important;
+  color: var(--act-text-faint) !important;
 }
 
 .act-note-modal select.act-input,
@@ -1958,8 +2512,8 @@
 
 .act-note-modal select.act-input option,
 .modal:has(.act-modal) select.act-input option {
-  background: #FFFFFF;
-  color: #1B4332;
+  background: var(--act-card);
+  color: var(--act-text);
 }
 
 .act-textarea {
@@ -1970,7 +2524,7 @@
 
 .act-modal-helper {
   margin: -4px 0 12px;
-  color: #6F8179 !important;
+  color: var(--act-text-soft) !important;
   font-size: 12px;
   font-weight: 500;
   line-height: 1.45;
@@ -1990,7 +2544,7 @@
 .act-modal-field label {
   display: block;
   margin: 0 0 5px;
-  color: #8FA39B !important;
+  color: var(--act-text-faint) !important;
   font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
@@ -2016,22 +2570,22 @@
 .act-due-quick button {
   min-height: 28px;
   padding: 0 10px;
-  border: 1px solid rgba(45, 106, 79, 0.18) !important;
+  border: 1px solid var(--act-green-deep, rgba(45,106,79,0.18)) !important;
   border-radius: 999px !important;
-  background: #FFFFFF !important;
-  color: #2D6A4F !important;
+  background: var(--act-card) !important;
+  color: var(--act-green-deep) !important;
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
 }
 
 .act-due-quick button:hover {
-  border-color: #40916C !important;
-  background: #F4F6F3 !important;
+  border-color: var(--act-green) !important;
+  background: var(--act-bg) !important;
 }
 
 .act-due-quick button.is-clear {
-  color: #8FA39B !important;
+  color: var(--act-text-faint) !important;
 }
 
 .act-note-modal input.act-input:focus,
@@ -2041,9 +2595,9 @@
 .modal:has(.act-modal) select.act-input:focus,
 .modal:has(.act-modal) textarea.act-input:focus {
   outline: none !important;
-  border-color: #40916C !important;
-  background: #F4F6F3 !important;
-  box-shadow: 0 0 0 3px rgba(64, 145, 108, 0.15) !important;
+  border-color: var(--act-green) !important;
+  background: var(--act-bg) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--act-green) 18%, transparent) !important;
 }
 
 .act-modal-actions {
@@ -2055,10 +2609,10 @@
 
 .act-note-modal .act-modal-actions button,
 .modal:has(.act-modal) .act-modal-actions button {
-  border: 1.5px solid rgba(45, 106, 79, 0.20) !important;
+  border: 1.5px solid var(--act-green-deep, rgba(45,106,79,0.20)) !important;
   border-radius: 999px !important;
-  background: #FFFFFF !important;
-  color: #1B4332 !important;
+  background: var(--act-card) !important;
+  color: var(--act-text) !important;
   font-size: 13px;
   font-weight: 600;
   opacity: 1 !important;
@@ -2067,50 +2621,50 @@
 
 .act-note-modal .act-modal-actions button:hover,
 .modal:has(.act-modal) .act-modal-actions button:hover {
-  background: #F4F6F3 !important;
-  color: #1B4332 !important;
+  background: var(--act-bg) !important;
+  color: var(--act-text) !important;
 }
 
 .act-note-modal .act-modal-actions button.mod-cta,
 .modal:has(.act-modal) .act-modal-actions button.mod-cta {
-  border-color: #40916C !important;
-  background: #40916C !important;
+  border-color: var(--act-green) !important;
+  background: var(--act-green) !important;
   color: #FFFFFF !important;
 }
 
 .act-note-modal .act-modal-actions button.mod-cta:hover,
 .modal:has(.act-modal) .act-modal-actions button.mod-cta:hover {
-  background: #2D6A4F !important;
+  background: var(--act-green-deep) !important;
 }
 
 /* 暗色模式 Modal */
 .theme-dark .act-modal {
-  color: #E8F0EC !important;
-  background: #1A2420 !important;
+  color: var(--act-text) !important;
+  background: var(--act-card) !important;
 }
 
 .theme-dark .act-note-modal,
 .theme-dark .modal:has(.act-modal) {
-  background: #1A2420 !important;
-  border-color: rgba(82, 183, 136, 0.16) !important;
+  background: var(--act-card) !important;
+  border-color: var(--act-border-strong) !important;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5) !important;
 }
 
 .theme-dark .act-note-modal .modal-content,
 .theme-dark .modal:has(.act-modal) .modal-content {
-  background: #1A2420 !important;
-  color: #E8F0EC !important;
+  background: var(--act-card) !important;
+  color: var(--act-text) !important;
 }
 
 .theme-dark .act-note-modal .modal-title,
 .theme-dark .modal:has(.act-modal) .modal-title,
 .theme-dark .act-modal h2 {
-  color: #E8F0EC !important;
+  color: var(--act-text) !important;
 }
 
 .theme-dark .act-note-modal .modal-close-button,
 .theme-dark .modal:has(.act-modal) .modal-close-button {
-  color: #6B8576 !important;
+  color: var(--act-text-faint) !important;
 }
 
 .theme-dark .act-note-modal input.act-input,
@@ -2119,10 +2673,10 @@
 .theme-dark .modal:has(.act-modal) input.act-input,
 .theme-dark .modal:has(.act-modal) select.act-input,
 .theme-dark .modal:has(.act-modal) textarea.act-input {
-  border-color: rgba(82, 183, 136, 0.16) !important;
-  background: #0F1612 !important;
-  color: #E8F0EC !important;
-  caret-color: #52B788 !important;
+  border-color: var(--act-border-strong) !important;
+  background: var(--act-bg) !important;
+  color: var(--act-text) !important;
+  caret-color: var(--act-green) !important;
 }
 
 .theme-dark .act-note-modal input.act-input:focus,
@@ -2131,55 +2685,67 @@
 .theme-dark .modal:has(.act-modal) input.act-input:focus,
 .theme-dark .modal:has(.act-modal) select.act-input:focus,
 .theme-dark .modal:has(.act-modal) textarea.act-input:focus {
-  background: #0F1612 !important;
+  background: var(--act-bg) !important;
 }
 
 .theme-dark .act-note-modal input.act-input::placeholder,
 .theme-dark .act-note-modal textarea.act-input::placeholder,
 .theme-dark .modal:has(.act-modal) input.act-input::placeholder,
 .theme-dark .modal:has(.act-modal) textarea.act-input::placeholder {
-  color: #6B8576 !important;
+  color: var(--act-text-faint) !important;
 }
 
 .theme-dark .act-note-modal select.act-input option,
 .theme-dark .modal:has(.act-modal) select.act-input option {
-  background: #1A2420;
-  color: #E8F0EC;
+  background: var(--act-card);
+  color: var(--act-text);
 }
 
 .theme-dark .act-modal-field label {
-  color: #9FB5AB !important;
+  color: var(--act-text-soft) !important;
 }
 
 .theme-dark .act-modal-helper {
-  color: #A8BDB3 !important;
+  color: var(--act-text-soft) !important;
 }
 
 .theme-dark .act-due-quick button {
-  border-color: rgba(82, 183, 136, 0.18) !important;
-  background: #1A2420 !important;
-  color: #CDE9DC !important;
+  border-color: var(--act-border-strong) !important;
+  background: var(--act-card) !important;
+  color: var(--act-text) !important;
 }
 
 .theme-dark .act-due-quick button:hover {
-  border-color: #52B788 !important;
-  background: #0F1612 !important;
+  border-color: var(--act-green) !important;
+  background: var(--act-bg) !important;
 }
 
 .theme-dark .act-due-quick button.is-clear {
-  color: #8EA69A !important;
+  color: var(--act-text-faint) !important;
 }
 
 .theme-dark .act-note-modal .act-modal-actions button,
 .theme-dark .modal:has(.act-modal) .act-modal-actions button {
-  border-color: rgba(82, 183, 136, 0.16) !important;
-  background: #1A2420 !important;
-  color: #E8F0EC !important;
+  border-color: var(--act-border-strong) !important;
+  background: var(--act-card) !important;
+  color: var(--act-text) !important;
 }
 
 .theme-dark .act-note-modal .act-modal-actions button:hover,
 .theme-dark .modal:has(.act-modal) .act-modal-actions button:hover {
-  background: #0F1612 !important;
+  background: var(--act-bg) !important;
+}
+
+.theme-dark .act-note-modal .act-modal-actions button.mod-cta,
+.theme-dark .modal:has(.act-modal) .act-modal-actions button.mod-cta {
+  border-color: var(--act-green) !important;
+  background: var(--act-green) !important;
+  color: #FFFFFF !important;
+}
+
+.theme-dark .act-note-modal .act-modal-actions button.mod-cta:hover,
+.theme-dark .modal:has(.act-modal) .act-modal-actions button.mod-cta:hover {
+  background: var(--act-green-deep) !important;
 }
 
 /* ========= OVERRIDES ========= */
@@ -2197,7 +2763,9 @@
 }
 
 /* ========= OBSIDIAN DARK THEME ========= */
-.theme-dark .act-root {
+:root.theme-dark,
+body.theme-dark,
+body.theme-dark .act-root {
   --act-bg: #0F1612;
   --act-card: #1A2420;
   --act-card-dark: #0A100D;
@@ -2219,7 +2787,10 @@
   --act-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
   --act-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
   --act-shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.3);
-  background: #0B0F0D;
+}
+
+.theme-dark .act-root {
+  background: var(--act-bg);
   color: var(--act-text);
 }
 
@@ -2506,10 +3077,83 @@
 
 .theme-dark .act-highlight {
   border-color: rgba(82, 183, 136, 0.2) !important;
-  background: rgba(64, 145, 108, 0.08) !important;
+  background: var(--act-green, rgba(64,145,108,0.08)) !important;
 }
 
-/* ========= RESPONSIVE ========= */
+/* ========= RESPONSIVE：按工作台实际宽度，而非整个窗口 ========= */
+@container act-workbench (min-width: 860px) {
+  .act-panel-grid { grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); }
+}
+@container act-workbench (max-width: 540px) {
+  .act-section { padding: var(--act-sp-4); }
+  .act-tabs { gap: 2px; }
+  .act-tab { flex: 1; justify-content: center; padding: 8px 10px; }
+  .act-tab--emoji { padding: 8px 10px; }
+  /* v3.12.29 A2：页头 24–30px 收敛下限 24 */
+  .act-home-title { font-size: 24px; }
+  .act-home-actions, .act-today-actions { width: 100%; }
+  .act-root .act-section-tabs { gap: 4px; flex-wrap: wrap; }
+  .act-root .act-section-tab { padding: 6px 8px; }
+}
+/* v3.12.11：320px 级窄分栏——页头、页签、正文间距同步压缩，页签横向滚动不越界 */
+@container act-workbench (max-width: 360px) {
+  .act-home-header { padding: 12px 14px; gap: 8px; }
+  .act-home-title { font-size: 24px; }
+  .act-home-meta { font-size: 12px; }
+  .act-home-actions button { flex: 1 1 auto; }
+  .act-tabs { padding: 4px; gap: 0; }
+  .act-tab { padding: 8px 9px; font-size: 12px; }
+  .act-tab--emoji { padding: 8px 9px; }
+  .act-tab--emoji .act-tab-icon.act-emoji-glyph { font-size: 16px; }
+  .act-tab::after { left: 9px; right: 9px; }
+  .act-tab--emoji::after { left: 9px; right: 9px; }
+  .act-tab-label { letter-spacing: 0; }
+  .act-tab-body { gap: 14px; padding: 16px 0; }
+}
+/* v3.12.29 A2：触屏——主要按钮 / 菜单项 ≥ 44×44，间距 ≥ 8；输入 ≥ 16px 防 iOS 自动放大；弹窗 / 键盘出现不做大面积位移 */
+@media (pointer: coarse) {
+  .act-root .act-tab,
+  .act-root .act-home-actions button,
+  .act-root .act-today-actions button,
+  .act-root .act-followup-item-actions button,
+  .act-root .act-report-materials-actions button,
+  .act-root .act-task-menu-trigger,
+  .act-root .act-record-entry,
+  .act-root .act-small-action,
+  .act-root .act-section-tab,
+  .act-root .act-ov-skill,
+  .act-root .act-record__kind,
+  .act-root .act-record__task,
+  .act-root .act-action-button,
+  .act-root .act-index-chip,
+  .act-root .act-modal-actions button,
+  .act-root .act-modal-policy__clear,
+  .act-root .act-modal-policy__switch {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .act-root .act-home-actions,
+  .act-root .act-today-actions,
+  .act-root .act-followup-item-actions,
+  .act-root .act-report-materials-actions,
+  .act-root .act-record__kinds,
+  .act-root .act-record__target,
+  .act-root .act-record__tasks,
+  .act-root .act-record__actions,
+  .act-root .act-modal-actions { gap: 8px; }
+  .act-root input,
+  .act-root select,
+  .act-root textarea,
+  .act-root .act-input,
+  .act-daily-ui input,
+  .act-daily-ui select,
+  .act-daily-ui textarea { font-size: 16px; }
+  .act-root .act-record-entry,
+  .act-root .act-record__kind,
+  .act-root .act-record__task,
+  .act-root .act-small-action { padding: 8px 14px; }
+  .act-root .act-tab { min-height: 44px; }
+}
 @media (max-width: 900px) {
   .act-root {
     padding: 16px;
@@ -2521,10 +3165,6 @@
 
   .act-tabs {
     overflow-x: auto;
-  }
-
-  .act-panel-grid {
-    grid-template-columns: 1fr;
   }
 
   .act-progress-shell {
@@ -4347,7 +4987,7 @@
   letter-spacing: 0;
   color: var(--act-card);
   background: var(--act-green);
-  box-shadow: 0 2px 8px rgba(45, 106, 79, 0.2);
+  box-shadow: 0 2px 8px var(--act-green-deep, rgba(45,106,79,0.2));
   opacity: 0;
   animation: act-letter-in 0.4s ease-out forwards;
 }
@@ -4423,13 +5063,13 @@
    ================================================ */
 
 .act-capture {
-  --capture-bg: var(--background-primary);
-  --capture-soft-bg: var(--background-secondary);
-  --capture-input-bg: #f6efe1;
-  --capture-text: var(--text-normal);
-  --capture-muted: var(--text-muted);
-  --capture-line: var(--background-modifier-border);
-  --capture-accent: var(--interactive-accent);
+  --capture-bg: var(--act-bg, var(--background-primary));
+  --capture-soft-bg: var(--act-green-light, var(--background-secondary));
+  --capture-input-bg: var(--act-card, #FFFFFF);
+  --capture-text: var(--act-text, var(--text-normal));
+  --capture-muted: var(--act-text-faint, var(--text-muted));
+  --capture-line: var(--act-border, var(--background-modifier-border));
+  --capture-accent: var(--act-green, var(--interactive-accent));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -4528,7 +5168,7 @@
 
 .act-capture__current-note {
   min-width: 0;
-  color: #8f8372;
+  color: var(--act-text-faint);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.35;
@@ -4555,8 +5195,8 @@
   gap: 10px;
   min-height: 44px;
   padding: 0 16px;
-  border-bottom: 1px solid rgba(31, 28, 23, 0.08);
-  color: #8f8372;
+  border-bottom: 1px solid var(--act-border);
+  color: var(--act-text-faint);
   font-size: 13px;
   font-weight: 600;
 }
@@ -4574,7 +5214,7 @@
   border-radius: 999px;
   background: transparent !important;
   box-shadow: none !important;
-  color: #7c7164;
+  color: var(--act-text-faint);
   font-size: 20px;
   font-weight: 800;
   line-height: 1;
@@ -4582,15 +5222,15 @@
 
 .act-capture__editor-menu:hover,
 .act-capture__editor-menu:focus-visible {
-  background: rgba(31, 28, 23, 0.06) !important;
-  color: #1f1c17;
+  background: var(--act-green-light) !important;
+  color: var(--act-text);
 }
 
 .act-capture__editor-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #b75a37;
+  background: var(--act-green);
 }
 
 .act-capture__input {
@@ -4602,7 +5242,7 @@
   border-radius: 0;
   padding: 18px 16px 12px;
   background: transparent;
-  color: var(--text-normal);
+  color: var(--act-text);
   font-size: 17px;
   line-height: 1.65;
 }
@@ -4615,7 +5255,7 @@
 }
 
 .act-capture__input::placeholder {
-  color: #8f8372;
+  color: var(--act-text-faint);
 }
 
 .act-capture__input:focus {
@@ -4630,7 +5270,7 @@
   gap: 12px;
   margin: 0 16px;
   padding: 14px 0;
-  border-top: 1px solid rgba(31, 28, 23, 0.12);
+  border-top: 1px solid var(--act-border);
 }
 
 .act-capture__toolbar {
@@ -4654,7 +5294,7 @@
   border-radius: 8px;
   background: transparent !important;
   box-shadow: none !important;
-  color: #625a50;
+  color: var(--act-text-soft);
   font-size: 19px;
   font-weight: 700;
   line-height: 1;
@@ -4662,8 +5302,8 @@
 
 .act-capture__tool-button:hover,
 .act-capture__tool-button:focus-visible {
-  background: rgba(31, 28, 23, 0.06) !important;
-  color: #1f1c17;
+  background: var(--act-green-light) !important;
+  color: var(--act-text);
 }
 
 .act-capture__tool-button svg {
@@ -4889,8 +5529,8 @@
 .act-capture-note-select__item:hover,
 .act-capture-note-select__item:focus-visible,
 .act-capture-note-select__item.is-active {
-  border-color: #c58b46 !important;
-  background: #f6efe1 !important;
+  border-color: var(--act-green) !important;
+  background: var(--act-green-light) !important;
 }
 
 .act-capture-note-select__name {
@@ -4918,8 +5558,8 @@
   align-self: center;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #1f1c17;
-  color: #fffaf0;
+  background: var(--act-green);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 700;
 }
@@ -4991,14 +5631,14 @@
 /* ── Support section ── */
 .act-capture-setting-support {
   padding: 22px 18px 20px;
-  background: #fffaf4;
+  background: var(--act-card);
   border-radius: 14px;
-  color: #2f261d;
+  color: var(--act-text);
 }
 
 .act-capture-setting-support h3 {
   margin: 0 0 16px;
-  color: #241c15;
+  color: var(--act-text);
   font-size: 24px;
   line-height: 1.25;
 }
@@ -5029,7 +5669,7 @@
 }
 
 .act-capture-setting-support__website a {
-  color: #9c3f22;
+  color: var(--act-green-deep);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -5307,19 +5947,19 @@ body.is-mobile .act-capture__edit-actions {
 
 /* —— 卡片令牌：定义在 body 上，编辑/阅读视图共用，明/暗两套 —— */
 body {
-  --act-card-bg: rgba(64, 145, 108, 0.08);
-  --act-card-border: rgba(45, 106, 79, 0.16);
-  --act-card-shadow: 0 2px 10px rgba(45, 106, 79, 0.08);
-  --act-card-shadow-hover: 0 4px 16px rgba(45, 106, 79, 0.13);
+  --act-card-bg: color-mix(in srgb, var(--act-green, #40916C) 8%, transparent);
+  --act-card-border: color-mix(in srgb, var(--act-green-deep, #2D6A4F) 16%, transparent);
+  --act-card-shadow: 0 2px 10px color-mix(in srgb, var(--act-green-deep, #2D6A4F) 8%, transparent);
+  --act-card-shadow-hover: 0 4px 16px color-mix(in srgb, var(--act-green-deep, #2D6A4F) 13%, transparent);
   --act-card-radius: 14px;
   --act-card-bar-open: #8b95a1;
-  --act-card-bar-done: #40916c;
+  --act-card-bar-done: var(--act-green, #40916c);
   --act-card-bar-partial: #e89b3c;
   --act-card-bar-blocked: #d9534f;
 }
 body.theme-dark {
-  --act-card-bg: rgba(64, 145, 108, 0.10);
-  --act-card-border: rgba(120, 180, 150, 0.22);
+  --act-card-bg: color-mix(in srgb, var(--act-green, #40916C) 12%, transparent);
+  --act-card-border: color-mix(in srgb, var(--act-green, #40916C) 26%, transparent);
   --act-card-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
   --act-card-shadow-hover: 0 4px 18px rgba(0, 0, 0, 0.45);
   --act-card-bar-open: #9aa4b0;
@@ -5345,7 +5985,7 @@ body.theme-dark {
 .markdown-reading-view .act-block-card--done,
 .markdown-preview-view .act-block-card--done {
   border-left-color: var(--act-card-bar-done);
-  background: rgba(64, 145, 108, 0.09);
+  background: var(--act-green, rgba(64,145,108,0.09));
 }
 .markdown-reading-view .act-block-card--partial,
 .markdown-preview-view .act-block-card--partial {
@@ -5427,11 +6067,193 @@ body.theme-dark {
   margin-bottom: 10px !important;
   box-shadow: var(--act-card-shadow);
 }
-.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--done) { border-left-color: var(--act-card-bar-done); background: rgba(64, 145, 108, 0.10); }
+.markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--done) { border-left-color: var(--act-card-bar-done); background: var(--act-green, rgba(64,145,108,0.10)); }
 .markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--partial) { border-left-color: var(--act-card-bar-partial); }
 .markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--blocked) { border-left-color: var(--act-card-bar-blocked); background: rgba(217, 83, 79, 0.07); }
 .markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark) input[type="checkbox"] { vertical-align: -2px; }
 .markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--done) input[type="checkbox"] { accent-color: var(--act-card-bar-done); }
+
+/* ============================================================
+   ACT 主题系统 — 4 套预设
+   用法：body 挂 .act-theme-{名称}
+   ============================================================ */
+/* 深邃蓝（备用主题，当前季节映射未启用） */
+:root.act-theme-deepblue,
+body.act-theme-deepblue,
+body.act-theme-deepblue .act-root {
+  --act-bg: #eef3fa;
+  --act-card: #ffffff;
+  --act-green: #3d6da8;
+  --act-green-deep: #274d7f;
+  --act-green-light: #e2ebf7;
+  --act-green-muted: #c2d3eb;
+  --act-card-dark: #1b3a6b;
+  --act-text: #1f3a5f;
+  --act-border: rgba(61, 109, 168, 0.18);
+  --act-border-strong: rgba(61, 109, 168, 0.32);
+  --act-shadow-sm: 0 2px 8px rgba(27, 58, 107, 0.08);
+  --act-shadow: 0 4px 20px rgba(27, 58, 107, 0.10);
+  --act-shadow-lg: 0 8px 32px rgba(27, 58, 107, 0.12);
+  --interactive-accent: var(--act-green-deep);
+  --text-accent: var(--act-green-deep);
+}
+:root.theme-dark.act-theme-deepblue,
+body.theme-dark.act-theme-deepblue,
+body.theme-dark.act-theme-deepblue .act-root {
+  --act-bg: #101722;
+  --act-card: #1a2432;
+  --act-green: #5a8ec9;
+  --act-green-deep: #4073ad;
+  --act-green-light: #1b2f4a;
+  --act-green-muted: #2c4a73;
+  --act-card-dark: #132338;
+  --act-text: #d6e3f5;
+  --act-border: rgba(90, 142, 201, 0.22);
+  --act-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --act-shadow: 0 4px 20px rgba(0, 0, 0, 0.30);
+}
+/* 暖橙（9-11月 秋） */
+:root.act-theme-warmorange,
+body.act-theme-warmorange,
+body.act-theme-warmorange .act-root {
+  --act-bg: #f9f4ec;
+  --act-card: #fffdfa;
+  --act-green: #d86a3a;
+  --act-green-deep: #b04e26;
+  --act-green-light: #fce5d8;
+  --act-green-muted: #f5c2a6;
+  --act-card-dark: #7c3818;
+  --act-text: #5a2410;
+  --act-border: rgba(216, 106, 58, 0.18);
+  --act-border-strong: rgba(216, 106, 58, 0.32);
+  --act-shadow-sm: 0 2px 8px rgba(124, 56, 24, 0.08);
+  --act-shadow: 0 4px 20px rgba(124, 56, 24, 0.10);
+  --act-shadow-lg: 0 8px 32px rgba(124, 56, 24, 0.12);
+  --interactive-accent: var(--act-green-deep);
+  --text-accent: var(--act-green-deep);
+}
+:root.theme-dark.act-theme-warmorange,
+body.theme-dark.act-theme-warmorange,
+body.theme-dark.act-theme-warmorange .act-root {
+  --act-bg: #1a1410;
+  --act-card: #241b15;
+  --act-green: #e8814a;
+  --act-green-deep: #cc6633;
+  --act-green-light: #3d2416;
+  --act-green-muted: #5e3a22;
+  --act-card-dark: #3d1f10;
+  --act-text: #f5dfd0;
+  --act-border: rgba(232, 129, 74, 0.22);
+}
+/* 夏日深绿（6-8月 夏） */
+:root.act-theme-summer,
+body.act-theme-summer,
+body.act-theme-summer .act-root {
+  --act-bg: #eff6f1;
+  --act-card: #ffffff;
+  --act-green: #2e8b57;
+  --act-green-deep: #1f5d3b;
+  --act-green-light: #d3f0df;
+  --act-green-muted: #a8dcc0;
+  --act-card-dark: #0e3a24;
+  --act-text: #1a3a27;
+  --act-border: rgba(46, 139, 87, 0.20);
+  --act-border-strong: rgba(46, 139, 87, 0.35);
+  --interactive-accent: var(--act-green-deep);
+  --text-accent: var(--act-green-deep);
+}
+:root.theme-dark.act-theme-summer,
+body.theme-dark.act-theme-summer,
+body.theme-dark.act-theme-summer .act-root {
+  --act-bg: #0e1712;
+  --act-card: #18241c;
+  --act-green: #46b57a;
+  --act-green-deep: #309960;
+  --act-green-light: #1a3a27;
+  --act-green-muted: #2a5a42;
+  --act-card-dark: #0c2d1b;
+  --act-text: #d0efe0;
+  --act-border: rgba(70, 181, 122, 0.22);
+}
+
+/* ============================================================
+   ACT · 当月日历（renderDailyCalendar）
+   ============================================================ */
+.act-calendar__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.act-calendar__top-left { display: flex; align-items: center; gap: 4px; }
+.act-calendar__nav {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; border: none; border-radius: 6px;
+  background: transparent; color: var(--act-text-soft); font-size: 14px; font-weight: 700;
+  cursor: pointer; transition: all 0.12s ease;
+}
+.act-calendar__nav:hover { background: rgba(64,145,108,0.12); color: var(--act-green); }
+.act-calendar__month-select {
+  height: 28px; padding: 0 18px 0 8px; border: 1px solid var(--act-border); border-radius: 6px;
+  background: var(--act-card, var(--background-primary)); color: var(--act-text); font-size: 13px; font-weight: 600;
+  cursor: pointer; appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23666'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 6px center;
+}
+.act-calendar__month-select:hover, .act-calendar__month-select:focus { border-color: var(--act-green); outline: none; }
+.act-calendar__today-btn {
+  display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 10px;
+  border: 1px solid var(--act-green); border-radius: 999px; background: transparent;
+  color: var(--act-green); font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; white-space: nowrap;
+}
+.act-calendar__today-btn:hover { background: var(--act-green); color: #fff; }
+.act-calendar__body { display: flex; flex-direction: column; gap: 0; }
+.act-calendar__head-row {
+  display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--act-border);
+  padding-bottom: 4px; margin-bottom: 2px;
+}
+.act-calendar__head-cell { text-align: center; font-size: 10px; font-weight: 600; color: var(--act-text-faint); padding: 3px 0; letter-spacing: 0.06em; }
+.act-calendar__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
+.act-calendar__cell {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  min-height: 36px; padding: 2px 0; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; cursor: pointer; transition: all 0.12s ease;
+}
+.act-calendar__cell:hover { background: rgba(64,145,108,0.10); }
+/* 有日报 → 实心着色 */
+.act-calendar__cell.has-daily {
+  background: rgba(64, 145, 108, 0.14);
+  border-color: rgba(64, 145, 108, 0.25);
+}
+.act-calendar__cell.has-daily .act-calendar__day-num { font-weight: 600; color: var(--act-green-deep, #2d6a4f); }
+/* 今日 → 加大加亮 */
+.act-calendar__cell.is-today {
+  min-height: 44px;
+  background: var(--act-green);
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px rgba(64, 145, 108, 0.25);
+  transform: scale(1.02);
+}
+.act-calendar__cell.is-today .act-calendar__day-num { color: #fff; font-weight: 700; font-size: 15px; }
+.act-calendar__cell.is-today.has-daily { box-shadow: 0 0 0 2px rgba(64, 145, 108, 0.25), 0 2px 8px rgba(64, 145, 108, 0.35); }
+.act-calendar__cell.is-today:hover { filter: brightness(1.08); }
+/* 非当月日期 */
+.act-calendar__cell.is-other .act-calendar__day-num { color: var(--act-text-faint); opacity: 0.4; }
+.act-calendar__cell.is-other.has-daily { background: rgba(0,0,0,0.04); border-color: transparent; }
+.act-calendar__day-num { font-size: 13px; font-weight: 500; color: var(--act-text); line-height: 1; }
+.act-calendar__cell.is-loading { opacity: 0.6; pointer-events: none; }
+/* 暗主题 */
+.theme-dark .act-calendar__cell.has-daily { background: rgba(64,145,108,0.18); border-color: rgba(64,145,108,0.3); }
+.theme-dark .act-calendar__cell.is-today { box-shadow: 0 0 0 2px rgba(64,145,108,0.3), 0 2px 10px rgba(64,145,108,0.4); }
+
+/* —— 主题系统里日历颜色跟着变：deepblue 主题下替换 rgb 值 —— */
+body.act-theme-deepblue .act-calendar__cell.has-daily {
+  background: rgba(61, 109, 168, 0.14); border-color: rgba(61, 109, 168, 0.25);
+}
+body.theme-dark.act-theme-deepblue .act-calendar__cell.has-daily {
+  background: rgba(90, 142, 201, 0.18); border-color: rgba(90, 142, 201, 0.3);
+}
+body.act-theme-warmorange .act-calendar__cell.has-daily {
+  background: rgba(216, 106, 58, 0.14); border-color: rgba(216, 106, 58, 0.25);
+}
+body.theme-dark.act-theme-warmorange .act-calendar__cell.has-daily {
+  background: rgba(232, 129, 74, 0.18); border-color: rgba(232, 129, 74, 0.3);
+}
 .markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--partial) input[type="checkbox"] { accent-color: var(--act-card-bar-partial); }
 .markdown-source-view.mod-cm6 .cm-line:has(.act-lp-card-mark--blocked) input[type="checkbox"] { accent-color: var(--act-card-bar-blocked); }
 
@@ -5443,3 +6265,2414 @@ body.theme-dark {
   line-height: 0;
 }
 
+/* ============================================================
+   索引卡 · 关联核心卡名（bug 4）
+   ============================================================ */
+.act-index-chip {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.act-index-chip-ref {
+  flex-basis: 100%;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--act-text-faint);
+  opacity: 0.85;
+  letter-spacing: 0;
+}
+
+/* ============================================================
+   方向 · 最近周记（bug 5）
+   ============================================================ */
+.act-week-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.act-week-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+.act-week-item:hover {
+  background: var(--act-green-light);
+  border-color: var(--act-border);
+}
+.act-week-item.is-clickable {
+  cursor: pointer;
+}
+.act-week-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.act-week-item-id {
+  font-family: var(--act-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--act-green-deep);
+  letter-spacing: 0.02em;
+}
+.act-week-item-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--act-text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.act-week-item-status {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--act-orange);
+  background: var(--act-warm-yellow);
+  border: 1px solid var(--act-warm-yellow-border);
+}
+.act-week-item-status.is-done {
+  color: var(--act-green-deep);
+  background: var(--act-green-light);
+  border-color: var(--act-green-muted);
+}
+.act-week-item-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 2px;
+}
+.act-week-item-bar-fill {
+  height: 4px;
+  min-width: 2px;
+  max-width: 78%;
+  border-radius: 999px;
+  background: var(--act-green-muted);
+  flex: 0 0 auto;
+}
+.act-week-item-bar-fill.is-done {
+  background: var(--act-green);
+}
+.act-week-item-count {
+  margin-left: auto;
+  font-family: var(--act-mono);
+  font-size: 10px;
+  color: var(--act-text-faint);
+}
+
+/* ============================================================
+   方向 · 月度总结（bug 5）
+   ============================================================ */
+.act-month-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 8px;
+}
+.act-month-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 6px 8px;
+  border: 1px solid var(--act-border);
+  border-radius: 12px;
+  background: var(--act-card);
+  text-decoration: none;
+  box-shadow: var(--act-shadow-sm);
+  transition: all 0.16s ease;
+}
+.act-month-card:hover {
+  border-color: var(--act-green-muted);
+  background: var(--act-green-light);
+  transform: translateY(-1px);
+  box-shadow: var(--act-shadow);
+}
+.act-month-card-year {
+  font-family: var(--act-mono);
+  font-size: 9px;
+  color: var(--act-text-faint);
+}
+.act-month-card-body {
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+}
+.act-month-card-num {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--act-green-deep);
+}
+.act-month-card-unit {
+  font-size: 10px;
+  color: var(--act-text-soft);
+}
+
+/* —— 主题联动 —— */
+body.act-theme-deepblue .act-week-item-id,
+body.act-theme-deepblue .act-month-card-num {
+  color: #274d7f;
+}
+body.act-theme-warmorange .act-week-item-id,
+body.act-theme-warmorange .act-month-card-num {
+  color: #b04e26;
+}
+
+
+/* ============================================================
+   ACT 日报 UI · DailyUIView 完整样式
+   依赖顶部 :root 已声明的 --act-* 变量，主题自动联动
+   ============================================================ */
+
+.act-daily-ui {
+  padding: 20px clamp(12px, 3%, 28px) 40px;
+  font-size: 15px;
+  color: var(--act-text, #1B4332);
+  max-width: 1040px;
+  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  container: act-daily / inline-size;
+}
+
+/* —— 顶栏 —— */
+.act-daily-ui__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--act-border, #C5D5CC);
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.act-daily-ui__topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.act-daily-ui__date-label {
+  font-family: var(--act-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--act-green-deep, #1B4332);
+  margin-right: 6px;
+}
+.act-daily-ui__topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.act-daily-ui__nav {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--act-border, #C5D5CC);
+  background: var(--act-card, #fff);
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+  color: var(--act-text, #1B4332);
+  transition: all 0.15s ease;
+}
+.act-daily-ui__nav:hover {
+  background: var(--act-green-light, #D8F3DC);
+  border-color: var(--act-green, #40916C);
+  color: var(--act-green-deep, #1B4332);
+}
+.act-daily-ui__today {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--act-green-muted, #B7E4C7);
+  background: var(--act-green-light, #D8F3DC);
+  color: var(--act-green-deep, #1B4332);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.act-daily-ui__today:hover {
+  background: var(--act-green, #40916C);
+  color: #fff;
+  border-color: var(--act-green, #40916C);
+}
+.act-daily-ui__icon-btn {
+  width: 28px; height: 28px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--act-border, #C5D5CC);
+  background: var(--act-card, #fff);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--act-text-faint, #6B8F7D);
+  transition: all 0.15s ease;
+}
+.act-daily-ui__icon-btn:hover {
+  color: var(--act-green-deep, #1B4332);
+  border-color: var(--act-green-muted, #B7E4C7);
+  background: var(--act-green-light, #D8F3DC);
+}
+
+/* —— Section 骨架 —— */
+.act-daily-ui__sections {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.act-daily-ui__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.act-daily-ui__section-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--act-text, #29332f);
+  padding: 2px 0 0;
+  border-bottom: 0;
+  display: inline-block;
+  width: fit-content;
+}
+.act-daily-ui__section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.act-daily-ui__empty {
+  font-size: 13px;
+  color: var(--act-text-faint, #6B8F7D);
+  padding: 8px 12px;
+  background: var(--act-green-light, #D8F3DC);
+  border-radius: 6px;
+  border: 1px dashed var(--act-green-muted, #B7E4C7);
+}
+
+/* —— 任务行 —— */
+.act-daily-ui__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.act-daily-ui__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  transition: background 0.12s ease;
+}
+.act-daily-ui__row:hover {
+  background: var(--act-green-light, #D8F3DC);
+}
+.act-daily-ui__row.is-checked .act-daily-ui__row-text {
+  text-decoration: line-through;
+  color: var(--act-text-faint, #6B8F7D);
+}
+/* —— 计划卡片：与过程区一致的上下分层结构 —— */
+.act-daily-ui__plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--act-card, #FFFFFF);
+  border: 1px solid var(--act-border, rgba(45, 106, 79, 0.12));
+  border-radius: 14px;
+  box-shadow: var(--act-shadow-sm);
+}
+.act-daily-ui__plan-card.is-checked { opacity: 0.7; }
+.act-daily-ui__plan-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.act-daily-ui__plan-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  color: var(--act-text, #2D3436);
+  word-break: break-word;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.act-daily-ui__plan-title.is-checked {
+  text-decoration: line-through;
+  color: var(--act-text-faint, #8FA39B);
+}
+.act-daily-ui__plan-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.act-daily-ui__plan-toolbar .act-daily-ui__mini.is-wide {
+  width: auto;
+  min-width: 22px;
+  padding: 0 8px;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.act-daily-ui__plan-subs { margin-top: 2px; }
+.act-daily-ui__plan-sub { font-size: 13px; }
+.act-daily-ui__plan-sub .act-daily-ui__note-img {
+  display: inline-block;
+  max-height: 24px;
+  max-width: 44px;
+  margin: 0 2px;
+  vertical-align: middle;
+}
+.act-daily-ui__check {
+  width: 15px; height: 15px;
+  accent-color: var(--act-green, #40916C);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.act-daily-ui__row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--act-text, #1B4332);
+}
+.act-daily-ui__row.is-checked .act-daily-ui__row-text {
+  text-decoration: line-through;
+  color: var(--act-text-faint, #6B8F7D);
+}
+.act-daily-ui__row.is-star .act-daily-ui__row-text {
+  font-weight: 600;
+  color: var(--act-green-deep, #1B4332);
+}
+.act-daily-ui__row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.act-daily-ui__mini {
+  width: 22px; height: 22px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--act-text-faint, #6B8F7D);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.12s ease;
+}
+.act-daily-ui__mini:hover {
+  background: var(--act-green-muted, #B7E4C7);
+  color: var(--act-green-deep, #1B4332);
+}
+.act-daily-ui__mini.act-daily-ui__danger:hover {
+  background: rgba(214, 48, 49, 0.12);
+  color: #d63031;
+}
+.act-daily-ui__star {
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+.act-daily-ui__tag {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--act-green-muted, #B7E4C7);
+  color: var(--act-green-deep, #1B4332);
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.act-daily-ui__deadline {
+  font-size: 11px;
+  color: #d86a3a;
+  flex: 0 0 auto;
+}
+
+/* —— 新增按钮 —— */
+.act-daily-ui__add {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px dashed var(--act-green, #40916C);
+  background: transparent;
+  border-radius: 6px;
+  color: var(--act-green, #40916C);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-top: 2px;
+  transition: all 0.15s ease;
+}
+.act-daily-ui__add:hover {
+  background: var(--act-green-light, #D8F3DC);
+  border-style: solid;
+  color: var(--act-green-deep, #1B4332);
+}
+
+/* —— 过程卡片 —— */
+.act-daily-ui__card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--act-card, #fff);
+  border: 1px solid var(--act-border, #C5D5CC);
+  transition: all 0.15s ease;
+  box-shadow: var(--act-shadow-sm);
+}
+.act-daily-ui__card:hover {
+  box-shadow: var(--act-shadow-sm, 0 2px 6px rgba(27,67,50,0.08));
+}
+.act-daily-ui__card.is-state-open { border-left: 3px solid var(--act-green, #40916C); }
+.act-daily-ui__card.is-state-done { border-left: 3px solid rgba(27, 67, 50, 0.5); opacity: 0.75; }
+.act-daily-ui__card.is-state-partial { border-left: 3px solid #f5a623; }
+.act-daily-ui__card.is-state-blocked { border-left: 3px solid #d86a3a; }
+.act-daily-ui__card.is-state-cancel { border-left: 3px solid #999; opacity: 0.55; }
+.act-daily-ui__card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.act-daily-ui__card-title {
+  flex: 1 1 auto;
+  font-size: 15px;
+  font-weight: 550;
+  color: var(--act-text, #1B4332);
+  min-width: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.act-daily-ui__state-btns {
+  display: flex;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.act-daily-ui__state-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--act-border, #C5D5CC);
+  background: transparent;
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  color: var(--act-text-faint, #6B8F7D);
+  transition: all 0.12s ease;
+}
+.act-daily-ui__state-btn:hover {
+  background: var(--act-green-light, #D8F3DC);
+  color: var(--act-green-deep, #1B4332);
+}
+.act-daily-ui__state-btn.is-active {
+  background: var(--act-green, #40916C);
+  color: #fff;
+  border-color: var(--act-green, #40916C);
+}
+/* v3.1.1 状态配色：徽章 / 激活按钮 / 卡片左边条按状态区分（◐ 部分 ⏸ 等待 ✖ 取消 ⏹ 闭环） */
+.act-daily-ui__card.is-state-closed { border-left: 3px solid #6C8A7E; opacity: 0.6; }
+.act-daily-ui__badge.is-state-done,
+.act-daily-ui__badge.is-state-open { background: var(--act-green-muted, #B7E4C7); color: var(--act-green-deep, #1B4332); }
+.act-daily-ui__badge.is-state-partial { background: #FFF1C9; color: #9A5B00; }
+.act-daily-ui__badge.is-state-blocked { background: #FFE3D3; color: #A8441A; }
+.act-daily-ui__badge.is-state-cancel { background: #E6E6E6; color: #666; }
+.act-daily-ui__badge.is-state-closed { background: #DDE8E3; color: #3D5A4F; }
+.act-daily-ui__state-btn.is-active.is-st-partial { background: #F5A623; border-color: #F5A623; color: #fff; }
+.act-daily-ui__state-btn.is-active.is-st-blocked { background: #D86A3A; border-color: #D86A3A; color: #fff; }
+.act-daily-ui__state-btn.is-active.is-st-cancel { background: #8A8A8A; border-color: #8A8A8A; color: #fff; }
+.act-daily-ui__state-btn.is-active.is-st-closed { background: #6C8A7E; border-color: #6C8A7E; color: #fff; }
+/* v3.1.1 任务类型徽章（标题最前 🐞 缺陷 / ✨ 新需求 / 🔧 变更 / ⚡ 优化） */
+.act-daily-ui__type {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1;
+}
+.act-daily-ui__type.is-type-bug { background: #FFE0E0; }
+.act-daily-ui__type.is-type-feat { background: #E3ECFF; }
+.act-daily-ui__type.is-type-change { background: #E8E4F7; }
+.act-daily-ui__type.is-type-opt { background: #FFF3CF; }
+
+/* —— 过程子任务 + 笔记 —— */
+.act-daily-ui__subs {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 18px;
+}
+.act-daily-ui__sub-row {
+  font-size: 12px;
+  color: var(--act-text-faint, #6B8F7D);
+}
+.act-daily-ui__sub-row.is-checked { text-decoration: line-through; }
+.act-daily-ui__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 4px;
+  margin-top: 2px;
+}
+.act-daily-ui__note {
+  font-size: 12px;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--act-green-muted, #B7E4C7);
+  color: var(--act-text-soft, #4C6B5A);
+  line-height: 1.5;
+}
+/* 跨天带入的「⏮ 上次进度」复盘行：淡色虚线，和当天笔记区分 */
+.act-daily-ui__note.is-prev {
+  border-left: 2px dashed var(--act-green-muted, #B7E4C7);
+  color: var(--act-text-faint, #8FA39B);
+  font-style: italic;
+}
+
+/* ========= v3.11 运行状态 / 状态栏 ========= */
+.act-status-bar {
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.act-runtime {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--act-border, rgba(45, 106, 79, 0.12));
+  border-radius: 12px;
+}
+.act-runtime-title {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.act-runtime-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 0;
+  font-size: 12px;
+  border-top: 1px dashed var(--act-border, rgba(45, 106, 79, 0.10));
+}
+.act-runtime-name {
+  min-width: 88px;
+  font-weight: 600;
+}
+.act-runtime-ok {
+  color: var(--act-text-soft, #40514E);
+  font-variant-numeric: tabular-nums;
+}
+.act-runtime-err {
+  flex-basis: 100%;
+  color: var(--act-red, #E06C75);
+  word-break: break-all;
+}
+.act-runtime-actions {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+}
+
+/* ========= v3.11.1 跟进提醒：催收 + 停滞 ========= */
+.act-followup-group {
+  margin-top: 10px;
+}
+.act-followup-heading {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--act-text-soft, #40514E);
+  margin-bottom: 6px;
+}
+.act-followup-party {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--act-warm-yellow, #FFF8E7);
+}
+.act-followup-party-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+.act-followup-party-days {
+  font-size: 11px;
+  color: var(--act-orange, #D19A66);
+  font-variant-numeric: tabular-nums;
+}
+.act-followup-item {
+  padding: 10px 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  border-left: 0;
+  margin: 0;
+  word-break: break-word;
+  border-bottom: 1px solid var(--act-border);
+}
+.act-followup-item.is-stagnant {
+  border-left-color: transparent;
+}
+.act-followup-tip {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--act-text-faint, #8FA39B);
+}
+
+/* ========= v3.11.2 我欠别人的 + 周会汇报弹窗 ========= */
+.act-followup-party.is-owed {
+  background: var(--act-warm-blue, #EEF4FF);
+}
+.act-followup-item.is-owed {
+  border-left-color: transparent;
+}
+.act-report-modal .act-report-text {
+  width: 100%;
+  min-height: 260px;
+  font-family: var(--act-mono, ui-monospace, Menlo, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  resize: vertical;
+}
+.act-report-modal .act-report-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+/* —— v3.12.20 F03 任务历史弹窗（只读）：按天列出，可跳原日报 —— */
+.act-task-history__meta {
+  font-size: 12px;
+  color: var(--act-text-soft, #40514E);
+}
+.act-task-history__tip {
+  margin: 4px 0 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--act-text-faint, #8FA39B);
+}
+/* v3.12.27 O07：两条记录之间的断档提示 */
+.act-task-history__gap {
+  margin: 2px 0 2px 8px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--act-text-faint, #8FA39B);
+  border-left: 2px dashed var(--act-warm-blue-border, rgba(88, 143, 168, 0.3));
+  padding-left: 8px;
+}
+.act-task-history__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--act-warm-blue-border, #D4E2F5);
+  border-radius: var(--act-r-sm, 14px);
+  background: var(--act-warm-blue, #EEF4FF);
+}
+.act-task-history__row.is-closed {
+  opacity: 0.7;
+}
+.act-task-history__main {
+  flex: 1;
+  min-width: 0;
+}
+.act-task-history__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+}
+.act-task-history__date {
+  font-weight: 600;
+  color: var(--act-text, #1B4332);
+}
+.act-task-history__state,
+.act-task-history__facts {
+  font-size: 12px;
+  color: var(--act-text-soft, #40514E);
+}
+.act-task-history__note {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--act-text-faint, #8FA39B);
+  word-break: break-word;
+}
+.act-task-history__open {
+  flex-shrink: 0;
+}
+.act-task-history__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+/* —— v3.12.22 F04 统一「记录」入口与弹窗 —— */
+.act-daily-ui__record,
+.act-record-entry {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: var(--act-r-xs);
+  border: 1px solid var(--act-warm-blue-border, #D4E2F5);
+  background: var(--act-warm-blue, #EEF4FF);
+  color: var(--act-text, #1B4332);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.act-record-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 8px;
+}
+.act-record__kinds,
+.act-record__target,
+.act-record__tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.act-record__kind,
+.act-record__task {
+  padding: 6px 14px;
+  border-radius: var(--act-r-xs);
+  border: 1px solid var(--act-warm-blue-border, #D4E2F5);
+  background: transparent;
+  color: var(--act-text-soft, #40514E);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background var(--act-dur-feedback) var(--act-ease), border-color var(--act-dur-feedback) var(--act-ease), color var(--act-dur-feedback) var(--act-ease);
+}
+.act-record__title {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.act-record__kind.is-active,
+.act-record__task.is-active {
+  background: var(--act-warm-blue, #EEF4FF);
+  border-color: var(--act-blue, #6B9BD1);
+  color: var(--act-text, #1B4332);
+  font-weight: 600;
+}
+.act-record__ctx,
+.act-record__hint {
+  font-size: 12px;
+  color: var(--act-text-faint, #8FA39B);
+  margin-bottom: 6px;
+}
+.act-record__text {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+}
+.act-record__error {
+  min-height: 1em;
+  font-size: 12px;
+  color: var(--act-red, #C2553A);
+}
+.act-record__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+/* v3.12.36 T09：协议 / 快捷入口说明行（如快捷方式日期已过期 → 按今天记录） */
+.act-record__intent-notice {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: var(--act-r-xs);
+  background: var(--act-warm-blue);
+  color: var(--act-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* —— v3.12.27 O08 输入弹窗统一：草稿策略说明行 / 行内错误行 —— */
+.act-modal-policy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 6px 0 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--act-text-faint, #8FA39B);
+}
+.act-modal-policy__clear {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--act-blue, #6B9BD1);
+  font-size: 12px;
+  cursor: pointer;
+  height: auto;
+}
+.act-modal-policy__clear:hover {
+  text-decoration: underline;
+}
+.act-modal-policy__clear:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* v3.12.28 J15：草稿归属切换小按钮（「改按当前入口」），与「清空草稿」同一组轻量文字按钮 */
+.act-modal-policy__switch {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--act-blue, #6B9BD1);
+  font-size: 12px;
+  cursor: pointer;
+  height: auto;
+}
+.act-modal-policy__switch:hover {
+  text-decoration: underline;
+}
+.act-modal-policy__switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.act-modal-error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--act-red, #C2553A);
+}
+.act-modal-error:empty {
+  display: none;
+}
+/* —— v3.12.23 F06 最近沉淀：类型 / 领域 标签 —— */
+.act-index-chip-type {
+  font-size: 11px;
+  color: var(--act-text-faint, #8FA39B);
+}
+/* —— v3.12.24 F07 快捷指令确认框 / 手动复制框 —— */
+.act-skill-run__hint {
+  font-size: 12px;
+  color: var(--act-text-soft, #6E7F78);
+  margin-bottom: 8px;
+}
+.act-skill-run__cmd {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--act-warm-blue-border, rgba(88, 143, 168, 0.3));
+  border-radius: var(--act-r-sm, 6px);
+  background: var(--act-warm-blue, rgba(88, 143, 168, 0.1));
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.act-skill-run__cmd code {
+  font-size: 12px;
+  color: var(--act-text, #2F3A36);
+}
+.act-skill-run__status {
+  font-size: 12px;
+  color: var(--act-text-soft, #6E7F78);
+}
+.act-skill-run__status.is-warn {
+  color: var(--act-red, #C4554D);
+}
+.act-skill-run__error {
+  min-height: 18px;
+  font-size: 12px;
+  color: var(--act-red, #C4554D);
+}
+.act-skill-run__actions,
+.act-cmd-copy__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.act-cmd-copy__hint {
+  font-size: 12px;
+  color: var(--act-text-soft, #6E7F78);
+  margin-bottom: 8px;
+}
+.act-cmd-copy__text {
+  width: 100%;
+  font-size: 12px;
+}
+/* —— 延续任务：上次进展折叠区（只读快照 + 手填下一步） —— */
+.act-daily-ui__list .act-daily-ui__carry-snap {
+  margin: -1px 0 2px 26px;
+  padding: 0 0 0 10px;
+  border-left: 2px dashed var(--act-green-muted, #B7E4C7);
+}
+.act-daily-ui__carry-snap-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 11px;
+  color: var(--act-text-faint, #8FA39B);
+  cursor: pointer;
+  user-select: none;
+}
+.act-daily-ui__carry-snap-head:hover { color: var(--act-green-deep, #2D6A4F); }
+.act-daily-ui__carry-snap-caret {
+  font-size: 10px;
+  transition: transform 0.15s ease;
+}
+.act-daily-ui__carry-snap.is-expanded .act-daily-ui__carry-snap-caret { transform: rotate(90deg); }
+.act-daily-ui__carry-snap-body { display: none; padding: 2px 0 4px; }
+.act-daily-ui__carry-snap.is-expanded .act-daily-ui__carry-snap-body { display: block; }
+.act-daily-ui__carry-snap .act-daily-ui__subs { padding-left: 0; }
+.act-daily-ui__sub-row.is-readonly { opacity: 0.7; }
+.act-daily-ui__sub-row.is-readonly input { pointer-events: none; }
+/* —— 历史进展：按天分节（最近在前），已完成子任务置灰划线 —— */
+.act-daily-ui__carry-day { padding: 6px 0 4px; border-top: 1px dashed var(--act-border, rgba(45, 106, 79, 0.10)); }
+.act-daily-ui__carry-day:first-child { padding-top: 0; border-top: 0; }
+.act-daily-ui__carry-day-label {
+  margin-bottom: 2px;
+  color: var(--act-text-faint, #8FA39B);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.act-daily-ui__carry-day .act-daily-ui__note { font-size: 12px; }
+.act-daily-ui__carry-day .act-daily-ui__sub-row.is-checked { opacity: 0.45; }
+.act-daily-ui__carry-day .act-daily-ui__sub-row.is-checked > span { text-decoration: line-through; }
+/* —— 计划卡片：附件缩略图折叠条 —— */
+.act-daily-ui__list .act-daily-ui__attach {
+  margin: 0 0 2px 26px;
+}
+/* 过程卡片：折叠条紧跟卡片头，左侧对齐标题（checkbox 15px + gap 6px） */
+.act-daily-ui__card .act-daily-ui__attach {
+  margin: 6px 0 2px 21px;
+}
+.act-daily-ui__attach-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 11px;
+  color: var(--act-text-faint, #8FA39B);
+  cursor: pointer;
+  user-select: none;
+}
+.act-daily-ui__attach-head:hover { color: var(--act-green-deep, #2D6A4F); }
+.act-daily-ui__attach-caret {
+  font-size: 10px;
+  transition: transform 0.15s ease;
+}
+.act-daily-ui__attach.is-expanded .act-daily-ui__attach-caret { transform: rotate(90deg); }
+.act-daily-ui__attach-body { display: none; gap: 8px; padding: 2px 0 6px; overflow-x: auto; }
+.act-daily-ui__attach.is-expanded .act-daily-ui__attach-body { display: flex; }
+.act-daily-ui__attach-thumb {
+  height: 96px;
+  width: auto;
+  max-width: 360px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border, #DDD);
+  background: var(--background-secondary, #F4F4F4);
+  cursor: zoom-in;
+}
+.act-daily-ui__attach-thumb:hover { border-color: var(--act-green-muted, #B7E4C7); }
+.act-daily-ui__attach-missing {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--text-faint, #999);
+  border: 1px dashed var(--background-modifier-border, #DDD);
+  border-radius: 6px;
+}
+.act-daily-ui__next-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.act-daily-ui__next-step-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--act-green-deep, #2D6A4F);
+  white-space: nowrap;
+}
+.act-daily-ui__next-step-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--act-text-soft, #40514E);
+  background: var(--act-card, #FFFFFF);
+  border: 1px solid var(--act-border-strong, rgba(45, 106, 79, 0.2));
+  border-radius: 4px;
+}
+.act-daily-ui__next-step-input:focus {
+  outline: none;
+  border-color: var(--act-green-deep, #2D6A4F);
+}
+.act-daily-ui__badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--act-green-muted, #B7E4C7);
+  color: var(--act-green-deep, #1B4332);
+}
+
+/* —— 今日总结 —— */
+.act-daily-ui__summary {
+  width: 100%;
+  min-height: 90px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--act-border, #C5D5CC);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  font-family: inherit;
+  color: var(--act-text, #1B4332);
+  background: var(--act-card, #fff);
+  box-sizing: border-box;
+  transition: border-color 0.15s ease;
+}
+.act-daily-ui__summary:focus {
+  outline: none;
+  border-color: var(--act-green, #40916C);
+  box-shadow: 0 0 0 3px rgba(64,145,108,0.12);
+}
+
+/* —— 弹窗输入 —— */
+.act-daily-ui__prompt-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--act-border, #C5D5CC);
+  border-radius: 6px;
+  font-size: 13px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+.act-daily-ui__prompt-input:focus {
+  outline: none;
+  border-color: var(--act-green, #40916C);
+}
+
+/* —— 暗主题适配 —— */
+.theme-dark .act-daily-ui__card,
+.theme-dark .act-daily-ui__summary,
+.theme-dark .act-daily-ui__nav,
+.theme-dark .act-daily-ui__icon-btn,
+.theme-dark .act-daily-ui__prompt-input {
+  background: var(--act-card);
+  border-color: var(--act-border);
+}
+.theme-dark .act-daily-ui__row:hover {
+  background: var(--act-green-light);
+}
+.theme-dark .act-daily-ui__empty {
+  background: var(--act-card);
+  border-color: var(--act-border);
+  color: var(--act-text-soft);
+}
+.theme-dark .act-daily-ui__section-title {
+  color: var(--act-text);
+}
+.theme-dark .act-daily-ui__date-label {
+  color: var(--act-text);
+}
+
+/* —— 主题联动 —— */
+body.act-theme-deepblue .act-daily-ui__section-title { border-bottom-color: var(--act-green-muted, #c2d3eb); }
+body.act-theme-warmorange .act-daily-ui__section-title { border-bottom-color: var(--act-green-muted, #f5c2a6); }
+body.act-theme-summer .act-daily-ui__section-title { border-bottom-color: var(--act-green-muted, #a8dcc0); }
+
+
+/* ============================================================
+   ACT 补全缺口样式（仅补 main.js 内嵌/原有样式未覆盖的类）
+   设置页的 tab-bar/tab/content/footer/guide/support/update 由
+   main.js addSettingsStyles() 内嵌 <style> 统一提供，此处不再重复，避免级联冲突
+   ============================================================ */
+
+.act-action-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.act-action-filter-label {
+  font-size: 12px;
+  color: var(--act-text-faint, #6B8F7D);
+  font-weight: 600;
+}
+.act-action-filter-select {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--act-border, #C5D5CC);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--act-text, #1B4332);
+  background: var(--act-card, #fff);
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+.act-action-filter-select:focus {
+  outline: none;
+  border-color: var(--act-green, #40916C);
+}
+/* v3.12.15 F01 筛选栏：项目 / 状态 / 关键词 + 生效提示与清除；条目归属 chip。全部随四季主题变量变色 */
+.act-filter-bar {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 4px 0 10px;
+}
+.act-action-filter-keyword {
+  height: 26px;
+  min-width: 160px;
+  padding: 0 8px;
+  border: 1px solid var(--act-border, #C5D5CC);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--act-text, #1B4332);
+  background: var(--act-card, #fff);
+  transition: border-color 0.12s ease;
+}
+.act-action-filter-keyword::placeholder {
+  color: var(--act-text-faint, #6B8F7D);
+}
+.act-action-filter-keyword:focus {
+  outline: none;
+  border-color: var(--act-green, #40916C);
+}
+.act-action-filter-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--act-green, #40916C);
+  font-weight: 600;
+}
+/* v3.12.27 O06：筛选条件明细 / 共用说明 */
+.act-action-filter-state-criteria {
+  color: var(--act-text-soft, #6E7F78);
+  font-weight: 500;
+}
+.act-action-filter-state-hint {
+  color: var(--act-text-faint, #8FA39B);
+  font-weight: 400;
+}
+.act-action-filter-clear {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--act-green, #40916C);
+  border-radius: var(--act-r-xs, 4px);
+  background: var(--act-card, #fff);
+  color: var(--act-green, #40916C);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+.act-action-filter-clear:hover {
+  background: color-mix(in srgb, var(--act-green, #40916C) 10%, var(--act-card, #fff));
+}
+.act-action-task-project {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--act-green, #40916C) 12%, transparent);
+  color: var(--act-green, #40916C);
+  font-weight: 600;
+}
+.act-action-task-project.is-none {
+  background: var(--act-bg-muted);
+  color: var(--act-text-faint, #6B8F7D);
+  font-weight: 500;
+}
+.act-action-task-deadline {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(216, 106, 58, 0.1);
+  color: #d86a3a;
+  flex: 0 0 auto;
+}
+.act-deadline-normal {
+  font-size: 11px;
+  color: var(--act-text-faint, #6B8F7D);
+  padding: 1px 4px;
+}
+.act-dida-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+.act-calendar__top-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.act-index-chip-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--act-green-deep, #1B4332);
+  line-height: 1.3;
+}
+.act-workbench-next-body {
+  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.act-workbench-todo-text {
+  font-size: 13px;
+  color: var(--act-text, #1B4332);
+  line-height: 1.5;
+}
+.act-capture__editor-time {
+  font-family: var(--act-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 11px;
+  color: var(--act-text-faint, #6B8F7D);
+  flex: 0 0 auto;
+}
+.act-capture-settings__content {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 12px 16px;
+}
+.act-settings-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.act-settings-content .setting-item-description,
+.act-capture-settings__content .setting-item-description {
+  font-size: 12px;
+  color: var(--act-text-faint, #6B8F7D);
+  line-height: 1.5;
+  margin-top: 2px;
+}
+.act-capture-update-notes {
+  font-size: 12px;
+  color: var(--act-text-soft, #4C6B5A);
+  line-height: 1.6;
+  padding: 6px 8px;
+  background: rgba(0,0,0,0.025);
+  border-radius: 5px;
+  margin-top: 6px;
+}
+
+
+
+/* ============================================================
+   过程卡片：折叠操作区（点击行展开）+ 笔记截图附件
+   ============================================================ */
+.act-daily-ui__card-head {
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+.act-daily-ui__card-caret {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--act-text-faint, #6B8F7D);
+  transition: transform 0.15s ease;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+.act-daily-ui__card.is-expanded .act-daily-ui__card-caret {
+  transform: rotate(90deg);
+}
+.act-daily-ui__card-toolbar {
+  display: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--act-border, #C5D5CC);
+}
+.act-daily-ui__card.is-expanded .act-daily-ui__card-toolbar {
+  display: flex;
+}
+.act-daily-ui__card-toolbar .act-daily-ui__state-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.act-daily-ui__card-toolbar .act-daily-ui__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.act-daily-ui__card-toolbar .act-daily-ui__mini {
+  width: auto;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.act-daily-ui__note-img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--act-border, #C5D5CC);
+  margin: 6px 0;
+  background: var(--act-card, #fff);
+}
+/* 正文内联图片（子任务 / 笔记 / 未解决 / 总结 / 明日计划）：可点击页内放大 */
+.act-daily-ui__zoomable {
+  cursor: zoom-in;
+  transition: border-color 0.15s ease;
+}
+.act-daily-ui__zoomable:hover {
+  border-color: var(--act-green-muted, #B7E4C7);
+}
+
+
+/* ============================================================
+   四季氛围背景（随主题季节自动切换；纯 CSS 渐变，轻量、不干扰阅读）
+   spring 春·轻盈复苏 / summer 夏·烈日草树 / autumn 秋·枫叶暖金 / winter 冬·暖光
+   ============================================================ */
+body.act-season-spring .act-root,
+body.act-season-spring .workspace-leaf-content[data-type="act-daily-ui-view"] .view-content,
+body.act-season-spring .workspace-leaf-content[data-type="act-capture-view"] .view-content {
+  background-image:
+    radial-gradient(circle at 14% 8%, rgba(255, 196, 214, 0.22), transparent 34%),
+    radial-gradient(circle at 86% 6%, rgba(190, 234, 196, 0.24), transparent 36%),
+    radial-gradient(circle at 70% 90%, rgba(212, 242, 220, 0.18), transparent 42%);
+  background-attachment: fixed;
+}
+body.act-season-summer .act-root,
+body.act-season-summer .workspace-leaf-content[data-type="act-daily-ui-view"] .view-content,
+body.act-season-summer .workspace-leaf-content[data-type="act-capture-view"] .view-content {
+  background-image:
+    radial-gradient(circle at 88% 4%, rgba(255, 206, 110, 0.30), transparent 30%),
+    radial-gradient(circle at 6% 94%, rgba(116, 184, 118, 0.20), transparent 46%),
+    linear-gradient(180deg, rgba(206, 236, 255, 0.16), rgba(230, 248, 218, 0.14));
+  background-attachment: fixed;
+}
+body.act-season-autumn .act-root,
+body.act-season-autumn .workspace-leaf-content[data-type="act-daily-ui-view"] .view-content,
+body.act-season-autumn .workspace-leaf-content[data-type="act-capture-view"] .view-content {
+  background-image:
+    radial-gradient(circle at 18% 14%, rgba(232, 138, 58, 0.17), transparent 34%),
+    radial-gradient(circle at 82% 22%, rgba(198, 74, 44, 0.14), transparent 36%),
+    radial-gradient(circle at 54% 92%, rgba(240, 186, 92, 0.13), transparent 44%),
+    linear-gradient(180deg, rgba(206, 230, 248, 0.16), transparent 42%);
+  background-attachment: fixed;
+}
+body.act-season-winter .act-root,
+body.act-season-winter .workspace-leaf-content[data-type="act-daily-ui-view"] .view-content,
+body.act-season-winter .workspace-leaf-content[data-type="act-capture-view"] .view-content {
+  background-image:
+    radial-gradient(circle at 10% 4%, rgba(255, 198, 120, 0.26), transparent 44%),
+    radial-gradient(circle at 94% 94%, rgba(150, 182, 222, 0.13), transparent 46%);
+  background-attachment: fixed;
+}
+
+
+/* ============================================================
+   四季飘落动画层（限定在 ACT 面板内，pointer-events:none 不挡交互）
+   ============================================================ */
+.workspace-leaf-content[data-type="act-workspace-view"],
+.workspace-leaf-content[data-type="act-daily-ui-view"],
+.workspace-leaf-content[data-type="act-capture-view"] { position: relative; }
+
+.act-season-fx {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.act-season-fx > span {
+  position: absolute;
+  top: -8vh;
+  width: var(--fx-size, 12px);
+  height: var(--fx-size, 12px);
+  opacity: 0;
+  animation-name: act-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.act-season-fx > span::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation-name: act-sway;
+  animation-duration: var(--fx-sway-duration, 3.6s);
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+  animation-delay: var(--fx-sway-delay, 0s);
+}
+@keyframes act-fall {
+  0%   { transform: translate(0, -8vh) rotate(0deg); opacity: 0; }
+  8%   { opacity: var(--fx-op, 0.7); }
+  86%  { opacity: var(--fx-op, 0.7); }
+  100% { transform: translate(var(--fx-drift, 30px), 108vh) rotate(var(--fx-rot, 360deg)); opacity: 0; }
+}
+@keyframes act-sway {
+  0%   { transform: translateX(calc(0px - var(--fx-sway, 18px))) scale(var(--fx-scale, 1)); }
+  100% { transform: translateX(var(--fx-sway, 18px)) scale(var(--fx-scale, 1)); }
+}
+.act-season-fx[data-season="autumn"] > span.leaf {
+  --fx-size: 12px;
+}
+.act-season-fx[data-season="autumn"] > span.leaf::before {
+  background: linear-gradient(135deg, #e8963a, #c04a2c);
+  border-radius: 0 50% 0 50%;
+}
+.act-season-fx[data-season="spring"] > span.petal {
+  --fx-size: 9px;
+}
+.act-season-fx[data-season="spring"] > span.petal::before {
+  background: radial-gradient(circle at 30% 30%, #ffe0ea, #f7a8c4);
+  border-radius: 50% 0 50% 0;
+}
+.act-season-fx[data-season="summer"] > span.mote {
+  --fx-size: 7px;
+}
+.act-season-fx[data-season="summer"] > span.mote::before {
+  background: radial-gradient(circle, rgba(255, 236, 150, 0.95), rgba(150, 210, 120, 0.2));
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgba(255, 224, 120, 0.6);
+}
+.act-season-fx[data-season="winter"] > span.snowflake {
+  --fx-size: 11px;
+}
+.act-season-fx[data-season="winter"] > span.snowflake::before {
+  background: radial-gradient(circle, #ffffff, #d3e2f0 68%);
+  box-shadow: 0 0 8px rgba(245, 200, 130, 0.9);
+  border-radius: 0;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .act-season-fx { display: none; }
+  .act-tab-body.is-entering,
+  .act-tab-body.is-leaving { animation: none; }
+  .act-tab,
+  .act-tab::after { transition: none; }
+  .act-tab:active { transform: none; }
+}
+
+
+/* 弹窗多行输入 + 底部按钮留白 */
+.act-daily-ui__prompt-area {
+  min-height: 84px;
+  resize: vertical;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+.act-modal-btns {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+/* 图片二级预览弹层（计划附件缩略图点击放大） */
+.modal.act-img-viewer {
+  width: min(1200px, 92vw);
+  max-width: 92vw;
+}
+.modal.act-img-viewer .modal-title {
+  word-break: break-all;
+  font-size: 13px;
+  color: var(--act-text-soft, #40514E);
+}
+.act-img-viewer__img {
+  display: block;
+  max-width: 100%;
+  max-height: 78vh;
+  margin: 0 auto;
+  border-radius: 8px;
+  cursor: zoom-out;
+  box-shadow: var(--act-shadow, 0 4px 20px rgba(27, 67, 50, 0.08));
+}
+.act-img-viewer__caption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--act-text-faint, #8FA39B);
+}
+.act-img-viewer__open {
+  flex: 0 0 auto;
+  color: var(--act-green-deep, #2D6A4F);
+  font-weight: 600;
+  cursor: pointer;
+}
+.act-img-viewer__open:hover {
+  text-decoration: underline;
+}
+
+/* 新增计划/任务弹窗 · 标签级联选择器 */
+.act-tag-picker {
+  margin: 10px 0 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--act-border, var(--background-modifier-border));
+  border-radius: 10px;
+  background: var(--act-card, var(--background-primary-alt));
+}
+.act-tag-picker__label {
+  margin-bottom: 6px;
+  color: var(--act-text-soft, var(--text-muted));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.act-tag-picker__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.act-tag-picker__row select.act-tag-picker__root,
+.act-tag-picker__row select.act-tag-picker__sub {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--act-border, var(--background-modifier-border));
+  border-radius: 8px;
+  background: var(--act-card, var(--background-primary));
+  color: var(--act-text, var(--text-normal));
+  font-size: 13px;
+  line-height: 1.2;
+}
+.act-tag-picker__row select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.act-tag-picker__new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.act-tag-picker__new-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--act-border-strong, var(--background-modifier-border));
+  border-radius: 8px;
+  background: var(--act-card, var(--background-primary));
+  color: var(--act-text, var(--text-normal));
+  font-size: 13px;
+}
+.act-tag-picker__new-input:focus {
+  outline: none;
+  border-color: var(--act-green, var(--interactive-accent));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--act-green-deep, #2D6A4F) 18%, transparent);
+}
+.act-tag-picker__new-btn {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--act-green, #40916C);
+  border-radius: 8px;
+  background: var(--act-green, #40916C);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.act-tag-picker__new-btn:hover {
+  border-color: var(--act-green-deep, #2D6A4F);
+  background: var(--act-green-deep, #2D6A4F);
+}
+
+
+/* ============================================================
+   日历「今日」高亮修复：
+   - 统一尺寸（去掉 min-height:44 / scale 造成的错位）
+   - 实心主题色（!important 压过 has-daily 的浅色覆盖）
+   - 数字白色
+   ============================================================ */
+.act-calendar__cell.is-today,
+body.act-theme-deepblue .act-calendar__cell.is-today,
+body.act-theme-warmorange .act-calendar__cell.is-today,
+body.act-theme-summer .act-calendar__cell.is-today,
+body.theme-dark .act-calendar__cell.is-today,
+body.theme-dark.act-theme-deepblue .act-calendar__cell.is-today,
+body.theme-dark.act-theme-warmorange .act-calendar__cell.is-today {
+  min-height: 36px;
+  transform: none;
+  border-radius: 8px;
+  border-color: transparent;
+  background: var(--act-green) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--act-green) 30%, transparent), 0 2px 8px color-mix(in srgb, var(--act-green) 36%, transparent);
+}
+.act-calendar__cell.is-today .act-calendar__day-num {
+  color: #fff !important;
+  font-weight: 700;
+  font-size: 14px;
+}
+.act-calendar__cell.is-today:hover { filter: brightness(1.06); }
+
+
+/* 今日总结：查看 / 编辑 两态 */
+.act-daily-ui__summary {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--act-border, rgba(0, 0, 0, 0.12));
+  border-radius: 8px;
+  background: var(--background-primary, #fff);
+  color: var(--act-text);
+  line-height: 1.6;
+  resize: vertical;
+}
+.act-daily-ui__summary-view {
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--act-text);
+  padding: 10px 12px;
+  border: 1px solid var(--act-border, rgba(0, 0, 0, 0.08));
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.02);
+  min-height: 48px;
+}
+.act-daily-ui__summary-empty {
+  font-size: 14px;
+  color: var(--act-text-faint, #6B8F7D);
+  padding: 8px 0;
+}
+.act-daily-ui__summary-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+.act-daily-ui__summary-edit { margin-top: 8px; }
+
+
+/* 今日总结：操作按钮按内容自适应，不再被 22px 固定宽度裁剪 */
+.act-daily-ui__summary-actions button {
+  width: auto;
+  min-width: 56px;
+  height: 28px;
+  padding: 0 16px;
+  font-size: 13px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.act-daily-ui__summary-actions button.mod-cta {
+  color: #fff;
+  background: var(--act-green);
+  border: none;
+}
+/* v3.12.29 A2：今日总结编辑区是容器不是按钮——旧规则把 .act-daily-ui__summary-edit 也当按钮（28px 高 / inline-flex），
+   会把 textarea 挤成窄条；这里改为纵向容器，输入框 ≥ 16px、圆角 14、占满宽度 */
+.act-daily-ui__summary-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--act-sp-2);
+  margin-top: var(--act-sp-2);
+}
+.act-daily-ui__summary-edit .act-daily-ui__summary {
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 14px;
+  border-radius: var(--act-r-sm);
+  background: var(--act-surface-card);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.act-daily-ui__summary-view {
+  border-radius: var(--act-r-sm);
+  background: var(--act-surface-group);
+  font-size: 15.5px;
+}
+
+
+/* ============================================================
+   冬季主题（12-2月）：冷底暖光，区别于秋季暖橙
+   ============================================================ */
+:root.act-theme-winter,
+body.act-theme-winter,
+body.act-theme-winter .act-root {
+  --act-green: #5f93bd;
+  --act-green-deep: #42759c;
+  --act-green-light: #e8f3fb;
+  --act-green-muted: #c3dcee;
+  --act-card-dark: #2a4b64;
+  --act-text: #22405a;
+  --act-border: rgba(95, 147, 189, 0.20);
+  --act-border-strong: rgba(95, 147, 189, 0.34);
+  --act-shadow-sm: 0 2px 8px rgba(42, 75, 100, 0.08);
+  --act-shadow: 0 4px 20px rgba(42, 75, 100, 0.10);
+  --act-shadow-lg: 0 8px 32px rgba(42, 75, 100, 0.12);
+  --interactive-accent: var(--act-green-deep);
+  --text-accent: var(--act-green-deep);
+}
+:root.theme-dark.act-theme-winter,
+body.theme-dark.act-theme-winter,
+body.theme-dark.act-theme-winter .act-root {
+  --act-green: #8ab4d8;
+  --act-green-deep: #6a9bc4;
+  --act-green-light: #152c3c;
+  --act-green-muted: #25455c;
+  --act-card-dark: #0f2330;
+  --act-text: #d8eaf7;
+  --act-border: rgba(138, 180, 216, 0.24);
+  --act-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --act-shadow: 0 4px 20px rgba(0, 0, 0, 0.30);
+}
+/* 冬季：今日格日历修复覆盖（与其它主题一致，避免旧样式错位） */
+body.act-theme-winter .act-calendar__cell.is-today,
+body.theme-dark.act-theme-winter .act-calendar__cell.is-today {
+  min-height: 36px;
+  transform: none;
+  border-radius: 8px;
+  border-color: transparent;
+  background: var(--act-green) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--act-green) 30%, transparent), 0 2px 8px color-mix(in srgb, var(--act-green) 36%, transparent);
+}
+/* 冬季背景：清冷雪意（白+冷蓝，点缀微弱暖光） */
+body.act-season-winter .act-root,
+body.act-season-winter .workspace-leaf-content[data-type="act-daily-ui-view"] .view-content,
+body.act-season-winter .workspace-leaf-content[data-type="act-capture-view"] .view-content {
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(220, 236, 250, 0.38), transparent 55%),
+    radial-gradient(circle at 12% 88%, rgba(180, 206, 232, 0.20), transparent 46%),
+    radial-gradient(circle at 88% 82%, rgba(255, 206, 132, 0.10), transparent 42%);
+  background-attachment: fixed;
+}
+
+
+/* ============================================================
+   冬季 · 冷底暖光（覆盖先前冷色调版本）
+   - 底：冷冽冰蓝（背景/文字/边界偏冷）
+   - 光：暖琥珀金（强调色/按钮/今日格/下划线/光晕）
+   ============================================================ */
+:root.act-theme-winter,
+body.act-theme-winter,
+body.act-theme-winter .act-root {
+  --act-bg: #edf2f8;
+  --act-card: #fbfdff;
+  --act-green: #c9883f;
+  --act-green-deep: #a5681f;
+  --act-green-light: #fbecd5;
+  --act-green-muted: #efce9f;
+  --act-card-dark: #6d4a1e;
+  --act-text: #23405a;
+  --act-border: rgba(201, 136, 63, 0.22);
+  --act-border-strong: rgba(201, 136, 63, 0.38);
+  --act-shadow-sm: 0 2px 8px rgba(109, 74, 30, 0.09);
+  --act-shadow: 0 4px 20px rgba(109, 74, 30, 0.11);
+  --act-shadow-lg: 0 8px 32px rgba(109, 74, 30, 0.13);
+  --interactive-accent: var(--act-green-deep);
+  --text-accent: var(--act-green-deep);
+}
+:root.theme-dark.act-theme-winter,
+body.theme-dark.act-theme-winter,
+body.theme-dark.act-theme-winter .act-root {
+  --act-bg: #111923;
+  --act-card: #1a2430;
+  --act-green: #e6b06a;
+  --act-green-deep: #c98f45;
+  --act-green-light: #2a2114;
+  --act-green-muted: #4d3a20;
+  --act-card-dark: #241a0e;
+  --act-text: #e7eef5;
+  --act-border: rgba(230, 176, 106, 0.24);
+  --act-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --act-shadow: 0 4px 20px rgba(0, 0, 0, 0.30);
+}
+/* 冷底 + 暖光背景：右上暖光晕，其余冷蓝雪意 */
+body.act-season-winter .act-root,
+body.act-season-winter .workspace-leaf-content[data-type="act-daily-ui-view"] .view-content,
+body.act-season-winter .workspace-leaf-content[data-type="act-capture-view"] .view-content {
+  background-image:
+    radial-gradient(circle at 82% 10%, rgba(255, 196, 120, 0.22), transparent 46%),
+    radial-gradient(circle at 16% 88%, rgba(168, 202, 232, 0.22), transparent 48%),
+    linear-gradient(180deg, rgba(212, 230, 248, 0.20), transparent 60%);
+  background-attachment: fixed;
+}
+/* ============================================================
+   日历：全季节统一跟随主题色（消除写死的绿色，修复夏/冬季漏绿）
+   ============================================================ */
+.act-calendar__cell:hover { background: color-mix(in srgb, var(--act-green) 10%, transparent); }
+.act-calendar__cell.has-daily {
+  background: color-mix(in srgb, var(--act-green) 14%, transparent);
+  border-color: color-mix(in srgb, var(--act-green) 28%, transparent);
+}
+.act-calendar__cell.has-daily .act-calendar__day-num { color: var(--act-green-deep); }
+.act-calendar__cell.is-today {
+  min-height: 36px; transform: none; border-radius: 8px; border-color: transparent;
+  background: var(--act-green) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--act-green) 28%, transparent);
+}
+.act-calendar__cell.is-today .act-calendar__day-num { color: #fff !important; font-weight: 700; font-size: 14px; }
+.act-calendar__cell.is-today.has-daily {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--act-green) 30%, transparent), 0 2px 8px color-mix(in srgb, var(--act-green) 35%, transparent);
+}
+body.theme-dark .act-calendar__cell.has-daily,
+.theme-dark .act-calendar__cell.has-daily {
+  background: color-mix(in srgb, var(--act-green) 20%, transparent);
+  border-color: color-mix(in srgb, var(--act-green) 32%, transparent);
+}
+body.theme-dark .act-calendar__cell.is-today,
+.theme-dark .act-calendar__cell.is-today {
+  min-height: 36px; transform: none; border-radius: 8px;
+  background: var(--act-green) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--act-green) 34%, transparent), 0 2px 10px color-mix(in srgb, var(--act-green) 40%, transparent);
+}
+
+
+/* ============================================================
+   弹窗 Modal：颜色跟随季节主题（替换写死的绿色）
+   - 浅色：白底保留，强调色 / 文字 / 输入框随 --act-green
+   - 暗色：底色由主题色微调，文字随 --act-text
+   ============================================================ */
+.act-modal { color: var(--act-text, #1B4332) !important; }
+.modal:has(.act-modal) .modal-content,
+.act-note-modal .modal-content { color: var(--act-text, #1B4332) !important; }
+.modal:has(.act-modal) .modal-title,
+.act-note-modal .modal-title,
+.act-modal h2 { color: var(--act-text, #1B4332) !important; }
+.modal:has(.act-modal) input.act-input,
+.modal:has(.act-modal) select.act-input,
+.modal:has(.act-modal) textarea.act-input,
+.act-note-modal input.act-input,
+.act-note-modal select.act-input,
+.act-note-modal textarea.act-input {
+  background: color-mix(in srgb, var(--act-green) 5%, #FFFFFF) !important;
+  color: var(--act-text, #1B4332) !important;
+  caret-color: var(--act-green-deep, #2D6A4F) !important;
+}
+.modal:has(.act-modal) input.act-input:focus,
+.modal:has(.act-modal) select.act-input:focus,
+.modal:has(.act-modal) textarea.act-input:focus,
+.act-note-modal input.act-input:focus,
+.act-note-modal select.act-input:focus,
+.act-note-modal textarea.act-input:focus {
+  border-color: var(--act-green, #40916C) !important;
+  background: color-mix(in srgb, var(--act-green) 8%, #FFFFFF) !important;
+}
+.modal:has(.act-modal) select.act-input option,
+.act-note-modal select.act-input option { color: var(--act-text, #1B4332); }
+.act-due-quick button { color: var(--act-green-deep, #2D6A4F) !important; }
+.act-due-quick button:hover {
+  border-color: var(--act-green, #40916C) !important;
+  background: color-mix(in srgb, var(--act-green) 8%, #FFFFFF) !important;
+}
+.modal:has(.act-modal) .act-modal-actions button,
+.act-note-modal .act-modal-actions button { color: var(--act-text, #1B4332) !important; }
+.modal:has(.act-modal) .act-modal-actions button:hover,
+.act-note-modal .act-modal-actions button:hover {
+  background: color-mix(in srgb, var(--act-green) 8%, #FFFFFF) !important;
+  color: var(--act-text, #1B4332) !important;
+}
+.modal:has(.act-modal) .act-modal-actions button.mod-cta,
+.act-note-modal .act-modal-actions button.mod-cta {
+  border-color: var(--act-green, #40916C) !important;
+  background: var(--act-green, #40916C) !important;
+  color: #FFFFFF !important;
+}
+.modal:has(.act-modal) .act-modal-actions button.mod-cta:hover,
+.act-note-modal .act-modal-actions button.mod-cta:hover {
+  background: var(--act-green-deep, #2D6A4F) !important;
+}
+
+/* —— 暗色模式：底色随主题色微调，文字/强调色随主题 —— */
+.theme-dark .act-modal {
+  color: var(--act-text, #E8F0EC) !important;
+  background: color-mix(in srgb, var(--act-green) 9%, #101418) !important;
+}
+.theme-dark .modal:has(.act-modal),
+.theme-dark .act-note-modal {
+  background: color-mix(in srgb, var(--act-green) 9%, #101418) !important;
+  border-color: color-mix(in srgb, var(--act-green) 20%, transparent) !important;
+}
+.theme-dark .modal:has(.act-modal) .modal-content,
+.theme-dark .act-note-modal .modal-content {
+  background: color-mix(in srgb, var(--act-green) 9%, #101418) !important;
+  color: var(--act-text, #E8F0EC) !important;
+}
+.theme-dark .modal:has(.act-modal) .modal-title,
+.theme-dark .act-note-modal .modal-title,
+.theme-dark .act-modal h2 { color: var(--act-text, #E8F0EC) !important; }
+.theme-dark .modal:has(.act-modal) input.act-input,
+.theme-dark .modal:has(.act-modal) select.act-input,
+.theme-dark .modal:has(.act-modal) textarea.act-input,
+.theme-dark .act-note-modal input.act-input,
+.theme-dark .act-note-modal select.act-input,
+.theme-dark .act-note-modal textarea.act-input {
+  border-color: color-mix(in srgb, var(--act-green) 20%, transparent) !important;
+  background: color-mix(in srgb, var(--act-green) 7%, #0d1114) !important;
+  color: var(--act-text, #E8F0EC) !important;
+  caret-color: var(--act-green, #52B788) !important;
+}
+.theme-dark .modal:has(.act-modal) input.act-input:focus,
+.theme-dark .modal:has(.act-modal) select.act-input:focus,
+.theme-dark .modal:has(.act-modal) textarea.act-input:focus,
+.theme-dark .act-note-modal input.act-input:focus,
+.theme-dark .act-note-modal select.act-input:focus,
+.theme-dark .act-note-modal textarea.act-input:focus {
+  background: color-mix(in srgb, var(--act-green) 8%, #0d1114) !important;
+}
+.theme-dark .modal:has(.act-modal) input.act-input::placeholder,
+.theme-dark .modal:has(.act-modal) textarea.act-input::placeholder,
+.theme-dark .act-note-modal input.act-input::placeholder,
+.theme-dark .act-note-modal textarea.act-input::placeholder {
+  color: color-mix(in srgb, var(--act-text, #E8F0EC) 55%, transparent) !important;
+}
+.theme-dark .modal:has(.act-modal) select.act-input option,
+.theme-dark .act-note-modal select.act-input option {
+  background: color-mix(in srgb, var(--act-green) 9%, #101418);
+  color: var(--act-text, #E8F0EC);
+}
+.theme-dark .act-modal-field label,
+.theme-dark .act-modal-helper { color: color-mix(in srgb, var(--act-text, #E8F0EC) 62%, transparent) !important; }
+.theme-dark .act-due-quick button {
+  border-color: color-mix(in srgb, var(--act-green) 20%, transparent) !important;
+  background: color-mix(in srgb, var(--act-green) 9%, #101418) !important;
+  color: var(--act-text, #E8F0EC) !important;
+}
+.theme-dark .act-due-quick button:hover {
+  border-color: var(--act-green, #52B788) !important;
+  background: color-mix(in srgb, var(--act-green) 14%, #101418) !important;
+}
+.theme-dark .act-due-quick button.is-clear { color: color-mix(in srgb, var(--act-text, #E8F0EC) 55%, transparent) !important; }
+.theme-dark .modal:has(.act-modal) .act-modal-actions button,
+.theme-dark .act-note-modal .act-modal-actions button {
+  border-color: color-mix(in srgb, var(--act-green) 20%, transparent) !important;
+  background: color-mix(in srgb, var(--act-green) 9%, #101418) !important;
+  color: var(--act-text, #E8F0EC) !important;
+}
+.theme-dark .modal:has(.act-modal) .act-modal-actions button:hover,
+.theme-dark .act-note-modal .act-modal-actions button:hover {
+  background: color-mix(in srgb, var(--act-green) 14%, #101418) !important;
+}
+.theme-dark .modal:has(.act-modal) .act-modal-actions button.mod-cta,
+.theme-dark .act-note-modal .act-modal-actions button.mod-cta {
+  border-color: var(--act-green, #52B788) !important;
+  background: var(--act-green, #52B788) !important;
+  color: #FFFFFF !important;
+}
+.theme-dark .modal:has(.act-modal) .act-modal-actions button.mod-cta:hover,
+.theme-dark .act-note-modal .act-modal-actions button.mod-cta:hover {
+  background: var(--act-green-deep, #40916C) !important;
+}
+
+
+/* ============================================================
+   计划 / 明日计划行内截图：限制高度并随文字对齐展示
+   ============================================================ */
+.act-daily-ui__row-text .act-daily-ui__note-img,
+.act-daily-ui__sub-row .act-daily-ui__note-img,
+.act-daily-ui__summary-view .act-daily-ui__note-img {
+  display: inline-block;
+  max-height: 140px;
+  max-width: 100%;
+  margin: 4px 2px;
+  vertical-align: middle;
+  object-fit: contain;
+}
+
+/* ============================================================
+   v3.12.30 B1：手机操作
+   - 附件导入：显式按钮 + 隐藏文件输入（手机无粘贴事件也能从照片 / 文件导入）
+   - 筛选：手机收进「筛选」折叠面板，条件 chip 与清除留在面板外
+   - 主导航：工作台滚动容器内吸顶 + 安全区；不做全屏底部导航
+   ============================================================ */
+.act-attach {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  min-width: 0;
+}
+.act-attach__input { display: none; }
+.act-attach__btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--act-border);
+  border-radius: var(--act-r-xs);
+  background: var(--act-surface-group);
+  color: var(--act-text-soft);
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform var(--act-dur-feedback) var(--act-ease), opacity var(--act-dur-feedback) var(--act-ease);
+}
+.act-attach__btn:active { transform: scale(0.98); }
+.act-attach__btn:disabled { opacity: 0.5; cursor: default; }
+.act-attach__btn:focus-visible { outline: 2px solid var(--act-green); outline-offset: 2px; }
+
+.act-filter-panel { margin: 4px 0 10px; }
+.act-filter-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--act-r-xs);
+  background: var(--act-surface-group);
+  color: var(--act-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.act-filter-panel > summary::-webkit-details-marker { display: none; }
+.act-filter-panel > summary::after { content: "▾"; color: var(--act-text-faint); font-size: 12px; }
+.act-filter-panel[open] > summary { border-radius: var(--act-r-xs) var(--act-r-xs) 0 0; }
+.act-filter-panel[open] > summary::after { content: "▴"; }
+.act-filter-panel > .act-filter-bar {
+  margin: 0 0 10px;
+  padding: 8px 10px 10px;
+  border-radius: 0 0 var(--act-r-xs) var(--act-r-xs);
+  background: var(--act-surface-group);
+}
+.act-filter-panel .act-action-filter-select,
+.act-filter-panel .act-action-filter-keyword { min-height: 40px; height: auto; font-size: 16px; }
+.act-filter-panel + .act-action-filter-state { margin-bottom: 10px; }
+
+@media (pointer: coarse) {
+  .act-root .act-attach__btn,
+  .modal .act-attach__btn { min-height: 44px; min-width: 44px; font-size: 15px; }
+  .act-root .act-attach { gap: 8px; }
+  .act-root .act-filter-panel > summary { min-height: 44px; }
+}
+@media (max-width: 540px) {
+  /* 手机：主导航在工作台滚动容器内吸顶，顶部留出刘海 / 状态栏安全区；卡片内容从其下方滚过 */
+  .act-root .act-tabs {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 5;
+  }
+  .act-root { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  /* 首页 / 日报页单列：显式兜底（容器查询 540 以下本就不分栏） */
+  .act-root .act-panel-grid { grid-template-columns: minmax(0, 1fr); }
+  .act-root .act-home-actions,
+  .act-root .act-today-actions { flex-direction: column; }
+  .act-root .act-home-actions button,
+  .act-root .act-today-actions button { width: 100%; }
+}
+
+/* ============================================================
+   v3.12.30 B2：设置「移动与同步」只读诊断
+   ============================================================ */
+.act-sync-diag { display: flex; flex-direction: column; gap: var(--act-sp-3); }
+.act-sync-diag h3 { margin: 0; font-size: 16px; }
+.act-sync-diag__lead { font-size: 13px; color: var(--act-text-soft); }
+.act-sync-diag__rows,
+.act-sync-diag__methods,
+.act-sync-diag__status {
+  padding: var(--act-sp-3);
+  border-radius: var(--act-r-md);
+  background: var(--act-surface-group);
+}
+.act-sync-diag__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--act-border);
+  font-size: 13px;
+}
+.act-sync-diag__row:last-child { border-bottom: 0; }
+.act-sync-diag__k { flex: 0 0 128px; color: var(--act-text-faint); font-weight: 600; }
+.act-sync-diag__v { flex: 1 1 200px; color: var(--act-text); word-break: break-all; }
+.act-sync-diag__v.is-ok { color: var(--act-green); }
+/* v3.12.36 T10：飞书快记状态块——标题与上方设备诊断分隔；长失败明细允许换行 */
+.act-sync-diag__lark-title { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--act-border); }
+.act-sync-diag__lark .act-sync-diag__v { word-break: break-word; white-space: pre-wrap; }
+.act-sync-diag__v.is-bad { color: var(--act-red, #c0392b); }
+.act-sync-diag__more { padding: 4px 0 0 138px; font-size: 12px; color: var(--act-text-faint); }
+.act-sync-diag__methods { display: flex; flex-direction: column; gap: 6px; }
+.act-sync-diag__hint { font-size: 12px; color: var(--act-text-faint); }
+.act-sync-diag__status { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.act-sync-diag__ok { color: var(--act-text-soft); }
+.act-sync-diag__warn {
+  padding: 8px 10px;
+  border-radius: var(--act-r-xs);
+  background: color-mix(in srgb, var(--act-warm-blue) 55%, transparent);
+  color: var(--act-text);
+}
+.act-sync-diag__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.act-sync-diag__actions button {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--act-border);
+  border-radius: var(--act-r-xs);
+  background: var(--act-surface-group);
+  color: var(--act-text-soft);
+  font-size: 13px;
+  cursor: pointer;
+}
+.act-sync-diag__guide summary { cursor: pointer; font-size: 13px; color: var(--act-text-soft); padding: 6px 0; }
+.act-sync-diag__guide > div { font-size: 12.5px; color: var(--act-text-faint); line-height: 1.6; }
+
+/* ============================================================
+   v3.12.31 C 包：✨ AI回顾面板（日 / 周 / 月）
+   复制素材 → 粘贴结果 → 与原文对比 → 窄写保存；状态文案区分「已复制 / 已粘贴待审阅 / 已保存」
+   ============================================================ */
+.act-report-materials-panel { margin-top: var(--act-sp-3); }
+.act-ai-review { display: flex; flex-direction: column; gap: var(--act-sp-3); }
+.act-ai-review__kinds,
+.act-ai-review__range,
+.act-ai-review__controls,
+.act-ai-review__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.act-ai-review__kind,
+.act-ai-review__seg,
+.act-ai-review__nav {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--act-border);
+  border-radius: 999px;
+  background: var(--act-surface-card);
+  color: var(--act-text-soft);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background var(--act-dur-switch) var(--act-ease), color var(--act-dur-switch) var(--act-ease), transform var(--act-dur-feedback) var(--act-ease);
+}
+.act-ai-review__kind { font-weight: 600; }
+.act-ai-review__kind.is-active,
+.act-ai-review__seg.is-active {
+  background: var(--act-green);
+  border-color: var(--act-green);
+  color: #fff;
+}
+.act-ai-review__kind:active,
+.act-ai-review__seg:active,
+.act-ai-review__nav:active { transform: scale(0.96); }
+.act-ai-review__nav { min-width: 32px; padding: 4px 10px; font-size: 16px; line-height: 1; }
+.act-ai-review__date {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--act-border);
+  border-radius: var(--act-r-xs);
+  background: var(--act-surface-card);
+  color: var(--act-text);
+  font-size: 13px;
+}
+.act-ai-review__range-text { font-size: 13px; color: var(--act-text-soft); }
+.act-ai-review__control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.act-ai-review__control-label { font-size: 12px; color: var(--act-text-faint); font-weight: 600; }
+/* v3.12.34 T04：汇报口径行（预设 + 命名口径）与手选起止 / 存为口径 */
+.act-ai-review__profiles { gap: 4px; }
+.act-ai-review__profiles .act-ai-review__seg { padding: 4px 8px; font-size: 12px; }
+.act-ai-review__custom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
+.act-ai-review__custom .act-ai-review__date { min-width: 132px; }
+.act-ai-review__profile-name {
+  min-height: 32px;
+  min-width: 160px;
+  padding: 4px 10px;
+  border: 1px solid var(--act-border);
+  border-radius: var(--act-r-xs);
+  background: var(--act-surface-card);
+  color: var(--act-text);
+  font-size: 13px;
+}
+.act-ai-review__meta { display: flex; flex-direction: column; gap: 4px; padding: var(--act-sp-3); border-radius: var(--act-r-md); background: var(--act-surface-group); }
+.act-ai-review__meta .act-report-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--act-text-soft); }
+.act-ai-review__sources { font-size: 12.5px; }
+.act-ai-review__source {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--act-surface-card);
+  border: 1px solid var(--act-border);
+  color: var(--act-text-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+.act-ai-review__source.is-missing { color: var(--act-red, #c0392b); cursor: default; }
+.act-ai-review__link {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--act-warm-blue);
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.act-ai-review__actions button {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--act-border);
+  border-radius: 999px;
+  background: var(--act-surface-card);
+  color: var(--act-text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform var(--act-dur-feedback) var(--act-ease), opacity var(--act-dur-feedback) var(--act-ease);
+}
+.act-ai-review__actions button.mod-cta {
+  background: var(--act-card-dark);
+  border-color: transparent;
+  color: var(--act-text-inv);
+  font-weight: 600;
+}
+.act-ai-review__actions button:active { transform: scale(0.98); }
+.act-ai-review__actions button:disabled { opacity: 0.5; cursor: default; transform: none; }
+.act-ai-review__hint { font-size: 12px; color: var(--act-text-faint); }
+.act-ai-review__text {
+  width: 100%;
+  min-height: 180px;
+  padding: 10px 12px;
+  border: 1px solid var(--act-border);
+  border-radius: var(--act-r-sm, 10px);
+  background: var(--act-surface-card);
+  color: var(--act-text);
+  font-size: 14px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.act-ai-review__status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.act-ai-review__chip {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--act-surface-group);
+  color: var(--act-text-soft);
+  font-size: 12.5px;
+}
+.act-ai-review__chip.is-pasted,
+.act-ai-review__chip.is-edited { background: color-mix(in srgb, var(--act-warm-blue) 45%, transparent); color: var(--act-text); }
+.act-ai-review__chip.is-saved { background: color-mix(in srgb, var(--act-green) 35%, transparent); color: var(--act-text); }
+.act-ai-review__error { font-size: 13px; color: var(--act-red, #c0392b); }
+.act-ai-review__error:empty,
+.act-ai-review__changed:empty { display: none; }
+.act-ai-review__changed-box { display: flex; flex-direction: column; gap: 6px; padding: var(--act-sp-3); border-radius: var(--act-r-md); background: color-mix(in srgb, var(--act-red, #c0392b) 12%, transparent); font-size: 13px; }
+.act-ai-review__changed-box textarea { width: 100%; font-size: 13px; }
+.act-ai-review__changed-box button { align-self: flex-start; min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--act-border); background: var(--act-surface-card); color: var(--act-text); cursor: pointer; }
+.act-ai-review__compare { display: flex; flex-direction: column; gap: 8px; padding: var(--act-sp-3); border-radius: var(--act-r-md); background: var(--act-surface-group); }
+.act-ai-review__compare-head { font-size: 12.5px; color: var(--act-text-soft); }
+.act-ai-review__compare-empty { font-size: 12.5px; color: var(--act-text-faint); }
+.act-ai-review__diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.act-ai-review__diff-col { min-width: 0; }
+.act-ai-review__diff-title { font-size: 12px; font-weight: 600; color: var(--act-text-faint); margin-bottom: 4px; }
+.act-ai-review__diff-body {
+  padding: 8px 10px;
+  border-radius: var(--act-r-xs);
+  background: var(--act-surface-card);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.act-ai-review__diff-line { padding: 1px 4px; border-radius: 4px; }
+.act-ai-review__diff-line.is-removed { background: color-mix(in srgb, var(--act-red, #c0392b) 16%, transparent); }
+.act-ai-review__diff-line.is-added { background: color-mix(in srgb, var(--act-green) 20%, transparent); }
+.act-ai-review__diff-line.is-empty { color: var(--act-text-faint); }
+.act-ai-review__fallback summary { cursor: pointer; font-size: 13px; color: var(--act-text-soft); }
+.act-ai-review__fallback textarea { width: 100%; margin-top: 6px; font-size: 12.5px; }
+.act-ai-review-modal .act-ai-review { width: 100%; }
+.act-ai-review__title { margin: 0 0 var(--act-sp-3); font-size: 16px; }
+.modal:has(.act-ai-review-modal) { width: min(920px, 94vw); }
+.modal:has(.act-ai-review-modal) .modal-content { padding: var(--act-sp-4); }
+@media (pointer: coarse) {
+  .act-root .act-ai-review__kind,
+  .act-root .act-ai-review__seg,
+  .act-root .act-ai-review__nav,
+  .modal .act-ai-review__kind,
+  .modal .act-ai-review__seg,
+  .modal .act-ai-review__nav { min-height: 40px; font-size: 14px; }
+  .act-root .act-ai-review__actions button,
+  .modal .act-ai-review__actions button { min-height: 44px; font-size: 15px; }
+  .act-root .act-ai-review__text,
+  .modal .act-ai-review__text { font-size: 16px; min-height: 160px; }
+}
+@media (max-width: 540px) {
+  .act-ai-review__diff { grid-template-columns: minmax(0, 1fr); }
+  .act-ai-review__actions button { flex: 1 1 auto; }
+}
+
+/* v3.12.32 D：可选「生成回顾」——确认区 / 忙碌 / 错误分类 / 转手动 */
+.act-ai-review__generate { margin-left: auto; }
+.act-ai-review__gen { display: grid; gap: 6px; }
+.act-ai-review__gen-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--act-text-soft); }
+.act-ai-review__gen-row.is-busy { color: var(--act-text); }
+.act-ai-review__gen-row.is-busy span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--act-accent, var(--act-green)); animation: act-ai-review-pulse 1s ease-in-out infinite; }
+@keyframes act-ai-review-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+.act-ai-review__gen-confirm { padding: 10px 12px; border-radius: var(--act-r-sm, 14px); background: var(--act-surface-sub, var(--act-surface-card)); border: 1px solid var(--act-border, var(--background-modifier-border)); }
+.act-ai-review__gen-confirm > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--act-text); }
+.act-ai-review__gen-confirm .act-ai-review__hint { margin-top: 6px; }
+.act-ai-review__gen-error { padding: 10px 12px; border-radius: var(--act-r-sm, 14px); background: color-mix(in srgb, var(--act-red, #c0392b) 8%, var(--act-surface-card)); border: 1px solid color-mix(in srgb, var(--act-red, #c0392b) 30%, transparent); }
+.act-ai-review__error-text { font-size: 13px; color: var(--act-red, #c0392b); font-weight: 600; }
+.act-ai-review__gen-detail { margin-top: 4px; font-size: 12px; color: var(--act-text-soft); white-space: pre-wrap; word-break: break-word; max-height: 6em; overflow: auto; }
+.act-ai-review__gen-error .act-ai-review__hint,
+.act-ai-review__gen-error .act-ai-review__actions { margin-top: 8px; }
+.act-ai-provider .setting-item-description { margin-bottom: var(--act-sp-3); }
+/* v3.12.35 T06：问ACT（只读问答）——范围行 / 来源列表 / 结果框；沿用 AI 回顾的视觉 token */
+.act-ai-query { display: grid; gap: 10px; }
+.act-ai-query__scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--act-text-soft); }
+.act-ai-query__scope-label { font-weight: 600; color: var(--act-text); }
+.act-ai-query__question,
+.act-ai-query__result { width: 100%; font-size: 13.5px; line-height: 1.6; }
+.act-ai-query__sources { display: grid; gap: 6px; }
+.act-ai-query__sources-title { font-size: 12.5px; font-weight: 600; color: var(--act-text); }
+.act-ai-query__source { padding: 6px 8px; border-radius: var(--act-r-sm, 14px); background: var(--act-surface-sub, var(--act-surface-card)); }
+.act-ai-query__source .act-ai-review__link { display: block; text-align: left; white-space: normal; word-break: break-all; font-size: 12.5px; }
+.act-ai-query__source-id { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--act-warm-blue) 35%, transparent); color: var(--act-text); }
+.act-ai-query__snippet { margin-top: 2px; font-size: 12px; color: var(--act-text-faint); white-space: pre-wrap; word-break: break-word; }
+.act-ai-query__gen { display: grid; gap: 6px; }
+@media (max-width: 540px) {
+  .act-ai-query .act-ai-review__actions button { flex: 1 1 auto; min-height: 40px; }
+}
+/* v3.12.37 T07：AI 提案面板——输入 / 校验与应用 / 预览行（目标 · 前后值 · 每条结论）；失败行标红、已应用行标绿 */
+.act-ai-actions { display: grid; gap: 10px; }
+.act-ai-actions h2 { margin: 0; font-size: 16px; }
+.act-ai-actions__hint { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--act-text-soft); }
+.act-ai-actions__input { width: 100%; min-height: 120px; font-family: var(--act-mono, monospace); font-size: 12.5px; line-height: 1.5; }
+.act-ai-actions__bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.act-ai-actions__bar button { min-height: 36px; }
+.act-ai-actions__list { display: grid; gap: 6px; }
+.act-ai-actions__row { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: start; padding: 8px 10px; border-radius: var(--act-r-sm, 14px); background: var(--act-surface-sub, var(--act-surface-card)); font-size: 12.5px; }
+.act-ai-actions__row.is-bad { background: color-mix(in srgb, var(--act-red) 12%, transparent); }
+.act-ai-actions__row.is-ok { background: color-mix(in srgb, var(--act-green) 12%, transparent); }
+.act-ai-actions__idx { color: var(--act-text-faint); font-variant-numeric: tabular-nums; }
+.act-ai-actions__type { font-weight: 600; white-space: nowrap; }
+.act-ai-actions__body { white-space: pre-wrap; word-break: break-word; color: var(--act-text); }
+.act-ai-actions__empty { font-size: 12.5px; color: var(--act-text-faint); }
+.act-ai-actions__status { font-size: 13px; font-weight: 600; }
+@media (max-width: 540px) {
+  .act-ai-actions__bar button { flex: 1 1 auto; min-height: 44px; }
+  .act-ai-actions__row { grid-template-columns: 1fr; }
+}
+@media (max-width: 540px) {
+  .act-ai-review__gen-row .act-ai-review__link { min-height: 40px; }
+  .act-ai-review__gen-confirm .act-ai-review__actions button { flex: 1 1 auto; }
+}
