@@ -1,4 +1,10 @@
 {
+  "3.12.38": [
+    "J23 校验 / 确认绑定策略版本：aiValidateActions 给每条动作与结果写入 policyFingerprint（模式 / 范围 / 允许动作 / 日期 / 上限的全量指纹）和 contentHash；aiApplyActions 在入口对每条动作重查当前策略——动作被撤权、范围缩小、换模式都让旧确认失效（policy-changed，该条不写入、不登记，文案提示重新校验）；批内前一条执行后策略变化同样拦截后一条（partial）",
+    "J24 并发幂等：所有 aiApplyActions 调用排在同一条 Promise 链上串行执行，两个面板 / 并发两次同一提案时第二次在首次写入并登记后才检查 → 全部 duplicate、不重写；id 与动作内容绑定——同一 id 换内容在校验（id-conflict，不进预览）和执行入口（id-conflict，不写）都被拒绝，换内容必须换 id；aiMarkApplied 改为等待持久化并回报 persisted，写设置失败 → 该条标 persisted=false、结果 persistFailed 计数、文案提示「重启前不要重复应用同一提案」、运行时错误账本记录（本会话内仍去重）",
+    "J25 批内版本跟踪：batch 由「本批写过就放行」改为记录本批上一次成功写入后的实际内容哈希，后续动作只接受该版本；第一条写入后目标被外部改名 / 完成 / 删除 → 后一条 stale-version（不追加到已变化目标），同批自身写入连续时两条都应用",
+    "test-ai-actions.js 扩到 16 条（新增 A10–A16：校验后撤权 / 外观撤权与范围变化 / 批内撤权 / 并发幂等 / id 内容绑定 / 持久登记失败与重启后幂等 / 批内外部改名完成删除），全量 383/383；独立验收探针 codex-review-3.12.37.js 在本版复跑：J23 applied=0、J24 appliedEach=[1,0] occurrences=1、J25 stale-version"
+  ],
   "3.12.37": [
     "T07 提案与本地执行验证器（唯一执行入口）：aiParseProposal 只取 JSON 动作数组（数组 / ```json 围栏 / {actions:[…]}），自然语言与代码块不是命令（invalid-json 零执行）；aiValidateActions 逐条校验 schema（未知类型 / 非对象）→ 策略（policy-denied）→ 批内重复 id / 已应用 id → 日期（非法 / 未来）→ 文本（空 / 超 500 字）→ 项目（去 #work/ 前缀、路径字符拒绝）→ 落点（plan / process）→ 目标身份（日报必须已存在、不自动创建；追加进展必须命中存在且未完成的事项块 id）→ 前置内容哈希 → 外观键与值域；多余字段（command / path / settings 等）一律丢弃；批次上限 20",
     "T07 应用：aiApplyActions 逐条 try/catch，复用现有任务 / 过程区业务入口（无渲染的 DailyUIView 实例 + actProcess addNote / actProcess add / actPlan add，沿用精确身份与跨日保护）；校验后目标文件被外部改动 → 只拒绝该条（stale-version）、其余照常，结果标 partial；同批内自己刚写的文件不算外部变化；写入异常逐条记录原因（error）且不记为已应用、可重试；幂等：已应用 id 持久在 settings.aiAppliedActions（≤200），再次应用按 duplicate 跳过、不重写；结果文案按已应用 / 未应用 / 重复 / 校验未过分开说，有失败绝不说「全部」",

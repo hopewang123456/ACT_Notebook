@@ -9151,13 +9151,23 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
   aiAppliedIds() {
     return new Set((Array.isArray(this.settings.aiAppliedActions) ? this.settings.aiAppliedActions : []).map((x) => x && x.id).filter(Boolean));
   }
+  aiAppliedRecords() {
+    const map = /* @__PURE__ */ new Map();
+    for (const r of Array.isArray(this.settings.aiAppliedActions) ? this.settings.aiAppliedActions : []) if (r && r.id != null && !map.has(r.id)) map.set(r.id, r);
+    return map;
+  }
+  // v3.12.38 J24：id 与动作内容绑定——同一 id 只能对应一份内容（类型 + 目标 + 文本），换内容必须换 id
+  aiActionContentHash(a) {
+    return this.aiShortHash(JSON.stringify([a.type, a.key || "", a.value === void 0 ? null : a.value, a.dateKey || "", a.taskId || "", a.target || "", a.project || "", a.text || ""]));
+  }
   async aiValidateActions(raw) {
     const list = Array.isArray(raw) ? raw : raw && Array.isArray(raw.actions) ? raw.actions : null;
     if (!list) return { ok: false, code: "invalid-shape", actions: [], errors: [], message: "提案必须是动作数组" };
     if (list.length > AI_ACTION_BATCH_MAX) return { ok: false, code: "too-many", actions: [], errors: [], message: `一次最多 ${AI_ACTION_BATCH_MAX} 个动作，本批 ${list.length} 个：整批未应用，请拆分后重新校验` };
     const errors = [], actions = [];
     const seen = /* @__PURE__ */ new Set();
-    const applied = this.aiAppliedIds();
+    const appliedRecords = this.aiAppliedRecords();
+    const policyFingerprint = this.aiPolicyFingerprint();
     const today = formatDateOnly(/* @__PURE__ */ new Date());
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
@@ -9169,7 +9179,6 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
       const id = this.aiActionId(item, i);
       if (seen.has(id)) { fail("duplicate-id", `第 ${i + 1} 项 id「${id}」与本批前面的动作重复`); continue; }
       seen.add(id);
-      if (applied.has(id)) { fail("duplicate", `第 ${i + 1} 项之前已应用过（id ${id}），不会重复写入`); continue; }
       if (type === "adjust_appearance") {
         const key = String(item.key == null ? "" : item.key).trim();
         const spec = Object.prototype.hasOwnProperty.call(AI_APPEARANCE_KEYS, key) ? AI_APPEARANCE_KEYS[key] : null;
@@ -9177,7 +9186,7 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
         const value = item.value;
         const valid = key === "actAutoThemeSeason" ? typeof value === "boolean" : spec.values.includes(value);
         if (!valid) { fail("invalid-value", `第 ${i + 1} 项「${spec.label}」的值 ${JSON.stringify(value)} 不在允许范围：${spec.values.map((v) => JSON.stringify(v)).join(" / ")}`); continue; }
-        actions.push({ type, id, key, value, before: this.settings[key], after: value });
+        actions.push({ type, id, index: i, key, value, before: this.settings[key], after: value });
         continue;
       }
       const dateKey = String(item.dateKey || "").trim();
@@ -9202,12 +9211,23 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
         }
         if (!block) { fail("target-missing", `第 ${i + 1} 项：${dateKey} 日报里没有 id 为「${taskId || "（空）"}」的事项块；请让模型用事项块 id 指定目标`); continue; }
         if (block.checked) { fail("target-missing", `第 ${i + 1} 项：事项「${block.text}」已完成，不再追加进展`); continue; }
-        actions.push({ type, id, dateKey, taskId, text, file: file.path, baseHash, taskText: block.text });
+        actions.push({ type, id, index: i, dateKey, taskId, text, file: file.path, baseHash, taskText: block.text });
         continue;
       }
-      actions.push({ type, id, dateKey, text, project, target, file: file.path, baseHash });
+      actions.push({ type, id, index: i, dateKey, text, project, target, file: file.path, baseHash });
     }
-    return { ok: errors.length === 0, actions, errors, message: errors.length ? `${errors.length} 项未通过校验（见各条说明），${actions.length} 项可预览` : "" };
+    for (let k = actions.length - 1; k >= 0; k--) {
+      const a = actions[k];
+      a.policyFingerprint = policyFingerprint;
+      a.contentHash = this.aiActionContentHash(a);
+      const rec = appliedRecords.get(a.id);
+      if (rec) {
+        const conflict = !!rec.contentHash && rec.contentHash !== a.contentHash;
+        actions.splice(k, 1);
+        errors.push({ index: a.index, code: conflict ? "id-conflict" : "duplicate", message: conflict ? `第 ${a.index + 1} 项 id「${a.id}」之前应用过的是另一份内容（同一 id 不能换内容），不会写入：请换一个 id` : `第 ${a.index + 1} 项之前已应用过（id ${a.id}），不会重复写入` });
+      }
+    }
+    return { ok: errors.length === 0, actions, errors, policyFingerprint, message: errors.length ? `${errors.length} 项未通过校验（见各条说明），${actions.length} 项可预览` : "" };
   }
   // 预览行：[{ index, type, body, cls }]——目标 / 前后值 / 每条校验结论 / 应用结果
   aiPreviewRows(validated, errors, result) {
@@ -9243,7 +9263,8 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
     const file = this.app.vault.getAbstractFileByPath(a.file);
     if (!file) return { ok: false, code: "write-failed", message: `目标日报 ${a.file} 已不存在，这条未写入` };
     const current = await this.app.vault.read(file);
-    if (!(batch && batch.ours.has(a.file)) && this.aiShortHash(current) !== a.baseHash) return { ok: false, code: "stale-version", message: `${a.dateKey} 日报在校验后已有变化，这条未应用；请重新校验后再应用` };
+    const ours = batch && batch.ours.has(a.file);
+    if (this.aiShortHash(current) !== (ours ? batch.ours.get(a.file) : a.baseHash)) return { ok: false, code: "stale-version", message: ours ? `${a.dateKey} 日报在本批上一条写入后又被外部改动（同名事项可能已被改名 / 完成 / 删除），这条未应用；请重新校验后再应用` : `${a.dateKey} 日报在校验后已有变化，这条未应用；请重新校验后再应用` };
     const view = this.aiHeadlessDailyView(a.dateKey);
     const line = a.project && !/#[^\s#]+/.test(a.text) ? `${a.text} #work/${a.project}` : a.text;
     if (a.type === "append_progress") {
@@ -9252,26 +9273,44 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
       if (!block) return { ok: false, code: "target-missing", message: `事项块 ${a.taskId} 已不存在或已完成，这条未写入` };
       const ok = await view.actProcess("addNote", block, { text: a.text });
       if (ok === false) return { ok: false, code: "write-failed", message: `写入 ${a.file} 未成功（身份保护 / 结构变化），这条未应用` };
-      if (batch) batch.ours.add(a.file);
+      if (batch) batch.ours.set(a.file, this.aiShortHash(await this.app.vault.read(file)));
       return { ok: true, undo: { file: a.file, baseHash: a.baseHash } };
     }
     const ok = a.target === "process" ? await view.actProcess("add", null, { text: line }) : await view.actPlan("add", null, { text: line });
     if (ok === false) return { ok: false, code: "write-failed", message: `写入 ${a.file} 未成功（日报结构变化），这条未应用` };
-    if (batch) batch.ours.add(a.file);
+    if (batch) batch.ours.set(a.file, this.aiShortHash(await this.app.vault.read(file)));
     return { ok: true, undo: { file: a.file, baseHash: a.baseHash } };
   }
   // 整批应用：逐条 try/catch，失败只记该条；全部成功才 ok，部分成功 partial；重复应用按 duplicate 跳过不重写
-  async aiApplyActions(actions) {
-    const result = { applied: [], failed: [], ok: true, partial: false, at: Date.now() };
-    const batch = { ours: /* @__PURE__ */ new Set() };
+  // v3.12.38 J24：所有调用排在同一条链上串行执行——并发两次同一提案，第二次在第一次写完并登记后才检查 → 全部 duplicate，不重写
+  aiApplyActions(actions) {
+    const run = () => this.aiApplyActionsSerial(actions);
+    const next = (this._aiApplyChain || Promise.resolve()).then(run, run);
+    this._aiApplyChain = next.then(() => void 0, () => void 0);
+    return next;
+  }
+  async aiApplyActionsSerial(actions) {
+    const result = { applied: [], failed: [], ok: true, partial: false, at: Date.now(), persistFailed: 0 };
+    const batch = { ours: /* @__PURE__ */ new Map() };
     for (const a of Array.isArray(actions) ? actions : []) {
       if (!a || !AI_ACTION_TYPES.includes(a.type)) { result.failed.push({ id: a && a.id, type: a && a.type, code: "not-validated", message: "不是校验器产出的动作，未执行" }); continue; }
-      if (this.aiAppliedIds().has(a.id)) { result.failed.push({ id: a.id, type: a.type, code: "duplicate", message: "之前已应用过，未重复写入" }); continue; }
+      const rec = this.aiAppliedRecords().get(a.id);
+      if (rec) {
+        const conflict = rec.contentHash && a.contentHash && rec.contentHash !== a.contentHash;
+        result.failed.push({ id: a.id, type: a.type, code: conflict ? "id-conflict" : "duplicate", message: conflict ? `id ${a.id} 之前应用过的是另一份内容（同一 id 不能换内容），这条未应用；请换一个 id` : "之前已应用过，未重复写入" });
+        continue;
+      }
+      // v3.12.38 J23：校验 / 确认绑定策略版本；应用前重查当前策略——撤权、缩小范围、换模式都让旧确认失效，未执行的保留在结果里
+      if (!this.aiPolicyAllows(a.type) || (a.policyFingerprint && a.policyFingerprint !== this.aiPolicyFingerprint())) {
+        result.failed.push({ id: a.id, type: a.type, code: "policy-changed", message: `AI 工作范围在校验后已变化（当前不允许「${AI_ACTION_LABELS[a.type]}」或范围已改），旧确认失效，这条未应用；请重新校验` });
+        continue;
+      }
       try {
         const r = await this.aiRunAction(a, batch);
         if (!r || r.ok !== true) { result.failed.push({ id: a.id, type: a.type, code: (r && r.code) || "write-failed", message: (r && r.message) || "写入未成功" }); continue; }
-        this.aiMarkApplied(a);
-        result.applied.push({ id: a.id, type: a.type, undo: r.undo || null });
+        const mark = await this.aiMarkApplied(a);
+        result.applied.push({ id: a.id, type: a.type, undo: r.undo || null, persisted: mark.persisted });
+        if (!mark.persisted) result.persistFailed++;
       } catch (e) {
         this.actReportError("ai", `AI 动作 ${a.type} 失败`, e);
         result.failed.push({ id: a.id, type: a.type, code: "error", message: e instanceof Error ? e.message : String(e) });
@@ -9281,12 +9320,16 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
     result.partial = result.applied.length > 0 && result.failed.length > 0;
     return result;
   }
-  aiMarkApplied(a) {
+  async aiMarkApplied(a) {
     const list = Array.isArray(this.settings.aiAppliedActions) ? this.settings.aiAppliedActions : [];
-    list.push({ id: a.id, type: a.type, at: Date.now() });
+    list.push({ id: a.id, type: a.type, at: Date.now(), contentHash: a.contentHash || this.aiActionContentHash(a) });
     while (list.length > AI_APPLIED_MAX) list.shift();
     this.settings.aiAppliedActions = list;
-    Promise.resolve(this.saveSettings()).catch(() => {});
+    try { await this.saveSettings(); return { persisted: true }; }
+    catch (e) {
+      this.actReportError("ai", "AI 动作幂等登记写入设置失败（本会话内仍去重；重启前不要重复应用同一提案）", e);
+      return { persisted: false };
+    }
   }
   // 结果文案：按成功 / 未应用 / 重复分开说；有失败时绝不说「全部」
   aiActionResultText(result, errorCount = 0) {
@@ -9296,6 +9339,7 @@ var ZiyanActWorkbenchPlugin = class extends import_obsidian.Plugin {
     const parts = [];
     if (f) parts.push(`${f} 项未应用（见各行原因，可修正后重新校验）`);
     if (dup) parts.push(`${dup} 项之前已应用过（未重复写入）`);
+    if (result.persistFailed) parts.push(`${result.persistFailed} 项的幂等登记未能写入设置（本会话内仍去重；重启前不要重复应用同一提案）`);
     if (errorCount) parts.push(`${errorCount} 项校验未过（未进入应用）`);
     if (!parts.length) return `${head}，均按预览写入`;
     return `${head}；${parts.join("；")}`;
