@@ -1,4 +1,11 @@
 {
+  "3.12.39": [
+    "J26 区间报告完整 Spec 身份：reportId 由「口径 + 日期 + 时区」扩为规范化完整 Spec（profileId / profileRevision / 起止 / 时区 / 分类 / 项目去重排序 / 样式），任一不同 → 不同身份；目标路径对非默认分类 / 项目加后缀（_全部 / _项目甲+乙），同周不同范围各有自己的文件，不再争同一条路径；applyIntervalReportResult 前置校验与 process 内复核改为按文件前置字段反解完整 Spec 比对（兼容 3.12.34–3.12.38 旧格式 reportId 文件），不同 → spec-mismatch、diff / message 逐项列出差异（分类：仅工作 → 全部；项目：甲 → 乙…）并提示另选目标，正文与元数据都不动",
+    "J27 同日多锚点独立身份：事实索引不再按「标题 + 标签」全局唯一化——同日两个锚点（即使同名同项目）各为一条事实（各自 anchors / 轮次 / 完成日）；跨日只在「身份键相同 + 上一轮未完成 + 开放候选唯一」时归并；前日两个同名、次日一个 → 无法证明延续 → 分列并标 ambiguous；一轮完成后同名再出现 = 新一轮，期内完成按轮次计；头部事实索引行提示分列数",
+    "J28 多项目并集：buildIntervalFacts / buildDailyAiMaterial 接受 projects 数组按并集过滤（旧参数 project= 仍可用），不再静默只取第一个；父子项目：选「甲」含 #work/甲/子，选「甲/子」不含「甲」；顺序互换素材 / 计数 / 身份一致；未命中项目 → 素材为空、其它项目计数、projects 列表与事实为空；material 返回 projects 数组",
+    "J29 问答指纹含正文：aiSearchSources 每条命中带 version（整行正文哈希），fingerprint 由「策略 + 路径行号」改为「策略 + 路径 / 行号 / 章节 / 日期 / 实际发送片段 / 整行版本（按排序）」；ActAiQueryModal.ask 复核时同路径同行内容变化、保留关键词的增删、来源排序变化都让旧确认失效（不发请求、确认复位、来源区按最新资料重排、提示重新确认）",
+    "test-report-interval-apply.js / test-report-interval-context.js / test-ai-query.js 各扩 1–3 条（J26 身份与路径 / 流程 / 拒绝覆盖；J27 同日多锚点 / 唯一延续 / 分列 / 轮次；J28 并集 / 父子 / 未命中；J29 同行修改 / 关键词删除 / 排序变化 / 面板确认失效），全量 389/389"
+  ],
   "3.12.38": [
     "J23 校验 / 确认绑定策略版本：aiValidateActions 给每条动作与结果写入 policyFingerprint（模式 / 范围 / 允许动作 / 日期 / 上限的全量指纹）和 contentHash；aiApplyActions 在入口对每条动作重查当前策略——动作被撤权、范围缩小、换模式都让旧确认失效（policy-changed，该条不写入、不登记，文案提示重新校验）；批内前一条执行后策略变化同样拦截后一条（partial）",
     "J24 并发幂等：所有 aiApplyActions 调用排在同一条 Promise 链上串行执行，两个面板 / 并发两次同一提案时第二次在首次写入并登记后才检查 → 全部 duplicate、不重写；id 与动作内容绑定——同一 id 换内容在校验（id-conflict，不进预览）和执行入口（id-conflict，不写）都被拒绝，换内容必须换 id；aiMarkApplied 改为等待持久化并回报 persisted，写设置失败 → 该条标 persisted=false、结果 persistFailed 计数、文案提示「重启前不要重复应用同一提案」、运行时错误账本记录（本会话内仍去重）",

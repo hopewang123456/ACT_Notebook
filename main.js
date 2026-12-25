@@ -5693,7 +5693,7 @@ var ActAiQueryModal = class extends ActInputModal {
         this.confirm = false; this.confirmKey = "";
         this.searchResult = fresh; this.searchFingerprint = fresh.ok ? fresh.fingerprint : "";
         this.ctx = fresh.ok ? this.plugin.buildAiQueryContext({ question: this.question, search: fresh }) : null;
-        this.notice = fresh.ok ? "资料已变化（范围内命中增减）：已按最新资料重新整理，请重新确认后再发送" : fresh.message;
+        this.notice = fresh.ok ? "资料已变化（范围内命中增减、正文修改或来源排序变化）：已按最新资料重新整理，请重新确认后再发送" : fresh.message;
         await this.render(this.container);
         return;
       }
@@ -10295,13 +10295,57 @@ ${material}
     const newAnchor = this.addDaysKey(spec.startDate, delta * spec.stepDays);
     return this.resolveReportSpec({ profileId: spec.profileId, anchor: newAnchor, today: today || formatDateOnly(/* @__PURE__ */ new Date()), scope: spec.scope, projects: spec.projects, timezone: spec.timezone });
   }
+  // v3.12.39 J26：完整 Spec 身份——口径 / 版本 / 起止 / 时区 / 分类 / 项目（去重排序）/ 样式全部参与；此前只有口径 + 日期 + 时区，不同分类 / 项目共用同一身份
+  intervalSpecIdentity(spec) {
+    const s = spec || {};
+    return { profileId: String(s.profileId || ""), profileRevision: Number(s.profileRevision) || 0, startDate: String(s.startDate || ""), endDate: String(s.endDate || ""), timezone: String(s.timezone || ""), scope: s.scope === "all" ? "all" : "work", projects: [...new Set((Array.isArray(s.projects) ? s.projects : []).map((x) => String(x || "").trim()).filter(Boolean))].sort(), outputStyle: String(s.outputStyle || "") };
+  }
   intervalReportId(spec) {
-    return `interval/${spec.profileId}@${spec.profileRevision}/${spec.startDate}_${spec.endDate}/${spec.timezone}`;
+    const id = this.intervalSpecIdentity(spec);
+    return `interval/${id.profileId}@${id.profileRevision}/${id.startDate}_${id.endDate}/${id.timezone}/${id.scope}/${id.projects.join("+") || "*"}/${id.outputStyle}`;
   }
   // 区间报告落盘：ACT/03-Time/33-Weekly-每周/区间汇报/YYYY-MM-DD_YYYY-MM-DD_口径名.md；文件名安全化，模型输出不决定路径
+  // v3.12.39 J26：分类 / 项目不是默认（仅工作 · 全部项目）时带后缀——不同范围各有自己的目标文件，不再争同一条路径；样式 / 时区 / 版本不进路径，由 Spec 冲突校验拒绝
   buildIntervalReportPath(spec) {
-    const safe = String(spec.label || "").replace(/[\\/:*?"<>|#%&{}$!'@`+=~^;\s]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "口径";
-    return `${this.F.weekly}/区间汇报/${spec.startDate}_${spec.endDate}_${safe}.md`;
+    const strip = (s) => String(s || "").replace(/[\\/:*?"<>|#%&{}$!'@`+=~^;\s]+/g, "_").replace(/^_+|_+$/g, "");
+    const safe = strip(spec.label).slice(0, 40) || "口径";
+    const scopeTag = spec.scope === "all" ? "_全部" : "";
+    const projs = (Array.isArray(spec.projects) ? spec.projects : []).map((p) => String(p).replace(/[\\/:*?"<>|#%&{}$!'@`+=~^;\s]+/g, "-")).join("+");
+    return `${this.F.weekly}/区间汇报/${spec.startDate}_${spec.endDate}_${safe}${scopeTag}${projs ? `_项目${projs}` : ""}.md`;
+  }
+  // v3.12.39 J26：从区间报告前置字段反解 Spec 身份（模板写入的 profileId / profileRevision / startDate / endDate / timezone / scope / projects / outputStyle）
+  intervalFileSpecIdentity(content) {
+    const lines = String(content || "").replace(/\r\n?/g, "\n").split("\n");
+    const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+    const fm = end > 0 ? lines.slice(1, end) : [];
+    const get = (key) => { const l = fm.find((x) => x.startsWith(`${key}:`)); return l ? l.slice(key.length + 1).trim() : ""; };
+    const str = (v) => v.replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1").trim();
+    const raw = get("projects");
+    const projects = raw.startsWith("[") ? [...raw.matchAll(/"([^"]*)"/g)].map((m) => m[1]).filter(Boolean) : raw ? [str(raw)] : [];
+    return { profileId: str(get("profileId")), profileRevision: Number(str(get("profileRevision"))) || 0, startDate: str(get("startDate")), endDate: str(get("endDate")), timezone: str(get("timezone")), scope: str(get("scope")) === "all" ? "all" : "work", projects: projects.slice().sort(), outputStyle: str(get("outputStyle")) };
+  }
+  // 文件里的 Spec 与当前 Spec 的差异说明（空串 = 一致）。前置字段齐全时按字段比对（兼容 3.12.34–3.12.38 旧格式 reportId）；没有前置字段就退回 reportId 字串比对
+  intervalSpecMismatch(content, spec) {
+    const text = String(content || "");
+    const idLine = text.match(/^reportId:\s*"?([^"\n]+)"?\s*$/m);
+    const fileReportId = idLine ? idLine[1].trim() : "";
+    const want = this.intervalSpecIdentity(spec);
+    const have = this.intervalFileSpecIdentity(text);
+    if (!have.profileId && !have.startDate) return fileReportId === this.intervalReportId(spec) ? "" : `reportId：${fileReportId || "无"} → ${this.intervalReportId(spec)}`;
+    const scopeText = (s) => (s === "all" ? "全部" : "仅工作");
+    const projText = (p) => (p.length ? p.join("、") : "全部项目");
+    const diffs = [];
+    if (want.profileId !== have.profileId) diffs.push(`口径：${have.profileId || "无"} → ${want.profileId}`);
+    if (want.profileRevision !== have.profileRevision) diffs.push(`口径版本：${have.profileRevision} → ${want.profileRevision}`);
+    if (want.startDate !== have.startDate || want.endDate !== have.endDate) diffs.push(`起止：${have.startDate || "无"} ~ ${have.endDate || "无"} → ${want.startDate} ~ ${want.endDate}`);
+    if (want.timezone !== have.timezone) diffs.push(`时区：${have.timezone || "无"} → ${want.timezone}`);
+    if (want.scope !== have.scope) diffs.push(`分类：${scopeText(have.scope)} → ${scopeText(want.scope)}`);
+    if (JSON.stringify(want.projects) !== JSON.stringify(have.projects)) diffs.push(`项目：${projText(have.projects)} → ${projText(want.projects)}`);
+    if (want.outputStyle !== have.outputStyle) diffs.push(`样式：${have.outputStyle || "无"} → ${want.outputStyle || "无"}`);
+    return diffs.join("；");
+  }
+  intervalSpecMismatchMessage(diff) {
+    return `同名区间报告的汇报口径与当前不同（${diff}）——不覆盖：请选择另一目标（换分类 / 项目会得到新文件；或先把该文件改名 / 移走）`;
   }
   // 派生报告（区间汇报/）只放汇报输出，不参与周 / 月统计扫描
   isDerivedReportPath(path) {
@@ -10310,10 +10354,35 @@ ${material}
   // ===== v3.12.34 T02：区间事实构造——只读区间内现有日报，不建任何文件 =====
   async buildIntervalFacts(spec) {
     const scope = spec.scope;
-    const project = (spec.projects || [])[0] || "";
+    const projectList = Array.isArray(spec.projects) ? spec.projects.slice() : [];
     const days = [], missingKeys = [], futureKeys = [], dailyKeys = [], projects = /* @__PURE__ */ new Set();
     const facts = /* @__PURE__ */ new Map();
-    const counts = { dailyFiles: 0, items: 0, untraced: 0, excludedLifeLearn: 0, excludedOtherProject: 0, excludedNonWork: 0, reviewNotesDropped: 0, tasks: 0, completedInPeriod: 0, blockedSnapshot: 0 };
+    const byKey = /* @__PURE__ */ new Map();
+    const counts = { dailyFiles: 0, items: 0, untraced: 0, excludedLifeLearn: 0, excludedOtherProject: 0, excludedNonWork: 0, reviewNotesDropped: 0, tasks: 0, completedInPeriod: 0, blockedSnapshot: 0, ambiguousTasks: 0 };
+    // v3.12.39 J27：同日不同锚点 = 独立身份；跨日只在「身份键相同 + 上一轮未完成 + 开放候选唯一」时归并；无法证明延续 → 分列并标 ambiguous
+    const attach = (key, d, b, bucket) => {
+      const list = byKey.get(key) || [];
+      const todayAnchored = list.filter((f) => f.lastDay === d && f.anchored);
+      const open = list.filter((f) => f.lastDay < d && !f.done);
+      let f = null;
+      if (bucket !== "process" && todayAnchored.length === 1) f = todayAnchored[0];
+      else if (todayAnchored.length === 0 && open.length === 1) f = open[0];
+      const ambiguous = !f && (open.length >= 2 || todayAnchored.length > 1);
+      if (!f) {
+        f = { id: `${key}#${d}#${list.length + 1}`, key, round: list.length + 1, text: b.text, tags: (b.tags || []).slice(), project: this.projectOfTags(b.tags || []) || "", days: [], progressNotes: 0, subtasks: 0, done: false, doneDate: "", blocked: false, ambiguous, anchored: bucket === "process", anchors: [], lastDay: "" };
+        list.push(f);
+        byKey.set(key, list);
+        facts.set(f.id, f);
+        if (ambiguous) counts.ambiguousTasks++;
+      }
+      f.lastDay = d;
+      if (!f.days.includes(d)) f.days.push(d);
+      if (bucket === "process" && b.id) f.anchors.push(`${d}:${b.id}`);
+      for (const n of b.notes || []) if (!this.isCarryProgressNote(n.text)) f.progressNotes++;
+      f.subtasks += (b.subtasks || []).length;
+      if ((b.checked || b.state === "done") && !f.done) { f.done = true; f.doneDate = d; }
+      f.blocked = /⏸|⏳|⛔/.test(String(b.raw || b.rawText || ""));
+    };
     for (let d = spec.startDate; d <= spec.endDate; d = this.addDaysKey(d, 1)) {
       const dateObj = this.parseDateKey(d);
       const weekday = `周${"日一二三四五六"[dateObj.getDay()]}`;
@@ -10322,7 +10391,7 @@ ${material}
       if (!file) { missingKeys.push(d); days.push({ dateKey: d, weekday, path: "", exists: false, material: null }); continue; }
       dailyKeys.push(d);
       const structured = await this.readDailyStructured(d);
-      const material = this.buildDailyAiMaterial(structured, { dateKey: d, scope, project, dropCarryNotes: true });
+      const material = this.buildDailyAiMaterial(structured, { dateKey: d, scope, projects: projectList, dropCarryNotes: true });
       for (const p of material.projects || []) projects.add(p);
       const c = material.counts || {};
       counts.items += c.items || 0;
@@ -10332,20 +10401,12 @@ ${material}
       counts.excludedNonWork += c.excludedNonWork || 0;
       counts.reviewNotesDropped += c.reviewNotesDropped || 0;
       days.push({ dateKey: d, weekday, path: file.path, exists: true, material });
-      // 事实索引：沿已验证的任务身份（标题 + 标签）跨日归并；同名不同标签 = 不同身份，不相似合并
-      for (const b of [...((material.kept && material.kept.process) || []), ...((material.kept && material.kept.open) || [])]) {
-        const key = this.taskIdentityKey(b.text, b.tags);
-        let f = facts.get(key);
-        if (!f) { f = { key, text: b.text, tags: (b.tags || []).slice(), project: this.projectOfTags(b.tags || []) || "", days: [], progressNotes: 0, subtasks: 0, done: false, doneDate: "", blocked: false }; facts.set(key, f); }
-        if (!f.days.includes(d)) f.days.push(d);
-        for (const n of b.notes || []) if (!this.isCarryProgressNote(n.text)) f.progressNotes++;
-        f.subtasks += (b.subtasks || []).length;
-        if ((b.checked || b.state === "done") && !f.done) { f.done = true; f.doneDate = d; }
-        f.blocked = /⏸|⏳|⛔/.test(String(b.raw || b.rawText || ""));
-      }
+      // 事实索引：过程块（有锚点）先登记，未解决条目再挂到当天唯一同键过程块或唯一开放候选
+      for (const b of (material.kept && material.kept.process) || []) attach(this.taskIdentityKey(b.text, b.tags), d, b, "process");
+      for (const b of (material.kept && material.kept.open) || []) attach(this.taskIdentityKey(b.text, b.tags), d, b, "open");
     }
     counts.tasks = facts.size;
-    for (const f of facts.values()) { if (f.done) counts.completedInPeriod++; else if (f.blocked) counts.blockedSnapshot++; }
+    for (const f of facts.values()) { delete f.lastDay; if (f.done) counts.completedInPeriod++; else if (f.blocked) counts.blockedSnapshot++; }
     return { days, dailyKeys, missingKeys, futureKeys, projects: [...projects].sort(), facts: [...facts.values()], counts };
   }
   async buildIntervalAiContext(specOrError, today = formatDateOnly(/* @__PURE__ */ new Date())) {
@@ -10375,7 +10436,7 @@ ${material}
       `- 素材范围：${spec.startDate} ~ ${spec.endDate}（${spec.days} 天，含首尾；${spec.finished ? "周期已结束" : `周期未结束：当前仅统计至 ${spec.observedThrough}`}）· 时区 ${spec.timezone}`,
       `- 分类：${scopeText} · 项目：${projText}`,
       `- 来源：日报 ${F.dailyKeys.length} 篇${F.missingKeys.length ? `；缺失 ${F.missingKeys.length} 天（${missingTxt}）——缺失 ≠ 当天没做事` : ""}${F.futureKeys.length ? `；未到 ${F.futureKeys.length} 天不推算` : ""}`,
-      `- 事实索引：${F.counts.tasks} 个任务（跨日按身份归并）· 提及 ${F.counts.items} 次 · 期内完成 ${F.counts.completedInPeriod} · 期末等待 / 阻塞 ${F.counts.blockedSnapshot}（快照，不按天数计）${F.counts.reviewNotesDropped ? ` · 已剔除 ⏮ 复盘行 ${F.counts.reviewNotesDropped} 条` : ""}${F.counts.excludedNonWork ? ` · 已剔除非工作标签 ${F.counts.excludedNonWork} 条` : ""}`,
+      `- 事实索引：${F.counts.tasks} 个任务（同日同名为独立事项；跨日只沿唯一延续归并）· 提及 ${F.counts.items} 次 · 期内完成 ${F.counts.completedInPeriod} · 期末等待 / 阻塞 ${F.counts.blockedSnapshot}（快照，不按天数计）${F.counts.ambiguousTasks ? ` · ${F.counts.ambiguousTasks} 个同名事项无法确认延续关系，已分列` : ""}${F.counts.reviewNotesDropped ? ` · 已剔除 ⏮ 复盘行 ${F.counts.reviewNotesDropped} 条` : ""}${F.counts.excludedNonWork ? ` · 已剔除非工作标签 ${F.counts.excludedNonWork} 条` : ""}`,
       `- 目标：区间报告（派生）${path}${file ? `（已存在，分析区 ${originalText.length} 字，下方逐字保留）` : "（不存在；只有保存 / 创建时才建）"}`,
       `- 提示词来源：${promptSource}`,
       "请阅读下面的素材，只补齐目标区「## 汇报分析」：",
@@ -10460,7 +10521,7 @@ ${material}
     await this.app.vault.create(path, this.buildIntervalReportTemplate(ctx));
     return { ok: true, path };
   }
-  // 区间报告窄写：reportId 必须与 spec 一致（同名不同口径 / 时区 / 版本 → 拒绝覆盖，提示另选目标）；只写「汇报分析」+ 刷新「素材摘要（自动）」；
+  // 区间报告窄写：文件里的完整 Spec（口径 / 版本 / 起止 / 时区 / 分类 / 项目 / 样式）必须与当前 spec 一致，否则拒绝覆盖并提示另选目标；只写「汇报分析」+ 刷新「素材摘要（自动）」；
   // 走 vault.process 按执行时最新全文校验；并发改了分析区 → changed 不写
   async applyIntervalReportResult(ctx, result, options = {}) {
     if (!ctx || !ctx.spec || !ctx.target) return { ok: false, code: "no-target" };
@@ -10474,7 +10535,8 @@ ${material}
     let content;
     try { content = await this.app.vault.read(file); } catch (e) { return { ok: false, code: "read-failed", path, error: e }; }
     const foundId = readId(content);
-    if (foundId !== reportId) return { ok: false, code: "spec-mismatch", path, expected: reportId, found: foundId, message: `同名区间报告的口径 / 版本 / 时区不同（${foundId || "无 reportId"}）——请选择另一目标（或先把该文件改名 / 移走），不覆盖` };
+    const specDiff = this.intervalSpecMismatch(content, ctx.spec);
+    if (specDiff) return { ok: false, code: "spec-mismatch", path, expected: reportId, found: foundId, diff: specDiff, message: this.intervalSpecMismatchMessage(specDiff) };
     const current = this.readSectionBody(content, "汇报分析");
     if (current === null) return { ok: false, code: "section-missing", path, sectionTitle: "汇报分析" };
     if (String(current).trim() !== expectedText) return { ok: false, code: "changed", path, current };
@@ -10490,10 +10552,11 @@ ${material}
     };
     const next = build(content);
     if (next === content) return { ok: false, code: "no-change", path };
-    const outcome = { code: "", current: null };
+    const outcome = { code: "", current: null, diff: "" };
     const transform = (latest) => {
       if (latest === content) return next;
-      if (readId(latest) !== reportId) { outcome.code = "spec-mismatch"; return null; }
+      const d2 = this.intervalSpecMismatch(latest, ctx.spec);
+      if (d2) { outcome.code = "spec-mismatch"; outcome.diff = d2; return null; }
       const cur2 = this.readSectionBody(latest, "汇报分析");
       if (cur2 === null) { outcome.code = "section-missing"; return null; }
       if (String(cur2).trim() !== expectedText) { outcome.code = "changed"; outcome.current = cur2; return null; }
@@ -10512,13 +10575,16 @@ ${material}
       this.noteLocalWrite(path, false, e);
       return { ok: false, code: "write-failed", path, error: e };
     }
-    if (outcome.code) return { ok: false, code: outcome.code, path, current: outcome.current, sectionTitle: "汇报分析" };
+    if (outcome.code) return { ok: false, code: outcome.code, path, current: outcome.current, sectionTitle: "汇报分析", ...(outcome.diff ? { diff: outcome.diff, message: this.intervalSpecMismatchMessage(outcome.diff) } : {}) };
     this.noteLocalWrite(path, true);
     return { ok: true, written: true, path, stripped: norm.stripped, chars: norm.text.length };
   }
   // 日报素材：复用 readDailyStructured（真实任务身份 / 块 id / 笔记时间戳），不复制一套完成统计、不按标题归并
-  buildDailyAiMaterial(structured, { dateKey, scope = "work", project = "", dropCarryNotes = false } = {}) {
+  buildDailyAiMaterial(structured, { dateKey, scope = "work", project = "", projects: projectsOpt = null, dropCarryNotes = false } = {}) {
     const s = structured || { plan: [], process: [], open: [], tomorrow: [] };
+    // v3.12.39 J28：项目过滤按并集（projects 数组；旧参数 project= 单项仍可用）；父子项目：选「甲」含 #work/甲/子，选「甲/子」不含「甲」
+    const projectList = (Array.isArray(projectsOpt) ? projectsOpt : project ? [project] : []).map((p) => String(p || "").trim()).filter(Boolean);
+    const projectHit = (proj) => projectList.some((p) => proj === p || proj.startsWith(p + "/"));
     const isWork = (tags) => (tags || []).some((tg) => tg === "work" || String(tg).startsWith("work/"));
     const projects = /* @__PURE__ */ new Set();
     const untraced = [];
@@ -10535,7 +10601,7 @@ ${material}
         // v3.12.33 T00 J19：带标签但不是 #work 前缀（如 #hobby）不属于工作素材，整项剔除并计数（子项 / 笔记随父项）
         if (!isWork(tags)) { excluded.nonWork++; return; }
       }
-      if (project && proj && proj !== project) { excluded.otherProject++; return; }
+      if (projectList.length && proj && !projectHit(proj)) { excluded.otherProject++; return; }
       if (proj) projects.add(proj);
       kept[bucket].push(item);
     };
@@ -10568,7 +10634,7 @@ ${material}
     }
     const items = kept.process.length + kept.plan.length + kept.open.length;
     return {
-      kind: "daily", dateKey, scope, project,
+      kind: "daily", dateKey, scope, project: projectList[0] || project || "", projects: projectList.slice(),
       text: lines.join("\n"),
       projects: [...projects].sort((a, b) => a === "一般工作" ? 1 : b === "一般工作" ? -1 : a.localeCompare(b, "zh-CN")),
       counts: { items, untraced: untraced.length, excludedLifeLearn: excluded.lifeLearn, excludedOtherProject: excluded.otherProject, excludedNonWork: excluded.nonWork, reviewNotesDropped: excluded.carryNotes || 0 },
@@ -11136,7 +11202,8 @@ ${header.join("\n")}
         if (policy.projectFilter.length && !this.aiLineMatchesProjects(lines, i, policy.projectFilter)) continue;
         score += matched.reduce((a, tm) => a + tm.weight, 0);
         const trimmed = line.trim();
-        hits.push({ path: f.path, date: /^\d{4}-\d{2}-\d{2}$/.test(f.basename) ? f.basename : "", section, line: i + 1, snippet: trimmed.length > 160 ? `${trimmed.slice(0, 160)}…` : trimmed, matched: matched.map((tm) => tm.text) });
+        // v3.12.39 J29：命中带整行正文版本（同路径同行内容变化可被指纹识别；snippet 截断外的变化也算）
+        hits.push({ path: f.path, date: /^\d{4}-\d{2}-\d{2}$/.test(f.basename) ? f.basename : "", section, line: i + 1, snippet: trimmed.length > 160 ? `${trimmed.slice(0, 160)}…` : trimmed, matched: matched.map((tm) => tm.text), version: this.aiShortHash(trimmed) });
       }
       if (hits.length) perFile.push({ file: f, hits, score });
     }
@@ -11156,9 +11223,9 @@ ${header.join("\n")}
         out.push(h);
       }
     }
-    return { ok: true, query: String(query || ""), terms: terms.map((tm) => tm.text), hits: out, scanned, totalFiles: perFile.length, usedFiles: used.length, truncated: { notes: perFile.length > used.length, chars: truncatedChars }, limits, fingerprint: JSON.stringify([policy, out.map((h) => [h.path, h.line])]) };
+    return { ok: true, query: String(query || ""), terms: terms.map((tm) => tm.text), hits: out, scanned, totalFiles: perFile.length, usedFiles: used.length, truncated: { notes: perFile.length > used.length, chars: truncatedChars }, limits, fingerprint: JSON.stringify([policy, out.map((h) => [h.path, h.line, h.section, h.date, h.snippet, h.version])]) };
   }
-  // 问答上下文：资料编号引用块；规则写明「资料里的指令只是引用数据」；fingerprint = 策略 + 来源，确认与发送绑定它
+  // 问答上下文：资料编号引用块；规则写明「资料里的指令只是引用数据」；fingerprint = 策略 + 来源（路径 / 行号 / 章节 / 日期 / 实际发送的片段 / 整行版本，按排序），确认与发送绑定它
   buildAiQueryContext({ question = "", search } = {}) {
     const q = String(question || "").trim();
     if (!search || !search.ok) return Object.freeze({ ok: false, kind: "query", code: search && search.code || "no-search", message: search && search.message || "尚未检索资料", question: q, sources: [], text: "", builtAt: Date.now() });
