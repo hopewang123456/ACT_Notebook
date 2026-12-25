@@ -1030,6 +1030,24 @@ var AI_APPEARANCE_KEYS = {
   actFxLevel: { label: "飘落动效", values: ["normal", "light", "off"] }
 };
 var AI_POLICY_MODE_LABELS = [["summary", "总结（只处理选定的汇报素材）"], ["browse", "查阅（范围内检索 + 只读问答）"], ["propose", "提案（AI 可整理动作提案，整批预览确认后才应用）"], ["execute", "执行（本版与提案相同：仍需整批预览，不自动应用）"]];
+// v3.12.40：AI 提供商预设——常见 OpenAI 兼容服务的 Base URL / 常用模型 / 控制台（取 Key）/ 文档。
+// 只是把各家公开文档里的值预填进表单：不内置密钥、不替用户注册、不发请求；模型名可能随各家更新，以「文档」为准，失效就选「自定义」手填。
+var ACT_AI_PRESETS = [
+  { id: "deepseek", name: "DeepSeek", endpoint: "https://api.deepseek.com/v1", models: ["deepseek-chat", "deepseek-reasoner"], consoleUrl: "https://platform.deepseek.com/api_keys", docUrl: "https://api-docs.deepseek.com/" },
+  { id: "zhipu", name: "智谱 GLM（bigmodel）", endpoint: "https://open.bigmodel.cn/api/paas/v4", models: ["glm-4.5", "glm-4.5-air", "glm-4-flash", "glm-4-plus"], consoleUrl: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys", docUrl: "https://docs.bigmodel.cn/" },
+  { id: "minimax", name: "MiniMax", endpoint: "https://api.minimax.chat/v1", models: ["MiniMax-M1", "MiniMax-Text-01", "abab6.5s-chat"], consoleUrl: "https://platform.minimaxi.com/", docUrl: "https://platform.minimaxi.com/docs/" },
+  { id: "qwen", name: "阿里云百炼 · 通义千问", endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1", models: ["qwen-plus", "qwen-max", "qwen-turbo"], consoleUrl: "https://bailian.console.aliyun.com/", docUrl: "https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope" },
+  { id: "kimi", name: "Moonshot · Kimi", endpoint: "https://api.moonshot.cn/v1", models: ["kimi-k2-0905-preview", "moonshot-v1-32k", "moonshot-v1-128k"], consoleUrl: "https://platform.moonshot.cn/console/api-keys", docUrl: "https://platform.moonshot.cn/docs/api/chat" },
+  { id: "doubao", name: "火山方舟 · 豆包", endpoint: "https://ark.cn-beijing.volces.com/api/v3", models: ["doubao-seed-1-6-250615", "doubao-1-5-pro-32k-250115"], consoleUrl: "https://console.volcengine.com/ark/", docUrl: "https://www.volcengine.com/docs/82379/1298454", note: "也可填控制台的推理接入点 ep-…，以火山控制台为准" },
+  { id: "siliconflow", name: "硅基流动（一个 Key 多家模型）", endpoint: "https://api.siliconflow.cn/v1", models: ["deepseek-ai/DeepSeek-V3", "deepseek-ai/DeepSeek-R1", "Qwen/Qwen2.5-72B-Instruct", "THUDM/glm-4-9b-chat"], consoleUrl: "https://cloud.siliconflow.cn/account/ak", docUrl: "https://docs.siliconflow.cn/cn/api-reference/chat-completions/chat-completions" },
+  { id: "openai", name: "OpenAI", endpoint: "https://api.openai.com/v1", models: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"], consoleUrl: "https://platform.openai.com/api-keys", docUrl: "https://platform.openai.com/docs/api-reference/chat" }
+];
+// 端点 → 预设：忽略大小写 / 尾斜杠 / 末尾 /chat/completions；只认预设里的 Base URL 本身，不做域名猜测
+function actAiPresetFor(endpoint) {
+  let e = String(endpoint || "").trim().toLowerCase().replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+  if (!e) return null;
+  return ACT_AI_PRESETS.find((p) => e === p.endpoint.toLowerCase()) || null;
+}
 function actDeviceStorage() {
   try {
     if (typeof localStorage !== "undefined" && localStorage) return localStorage;
@@ -11086,7 +11104,8 @@ ${header.join("\n")}
     const key = this.aiProviderKey();
     let host = endpoint;
     try { if (endpoint) host = new URL(endpoint).host || endpoint; } catch (e) { host = endpoint; }
-    return { endpoint, model, host, hasKey: !!key, keyStorage: actDeviceStorage() ? "device" : "none", configured: !!(endpoint && model && key) };
+    const preset = actAiPresetFor(endpoint);
+    return { endpoint, model, host, hasKey: !!key, keyStorage: actDeviceStorage() ? "device" : "none", configured: !!(endpoint && model && key), presetId: preset ? preset.id : "", preset };
   }
   aiProviderRequestOptions(ctx) {
     const cfg = this.aiProviderConfig();
@@ -15999,14 +16018,48 @@ var ActWorkspaceSettingTab = class extends import_obsidian.PluginSettingTab {
     const wrap = container.createDiv({ cls: "act-ai-provider" });
     wrap.createEl("h3", { text: "AI 生成（可选）" });
     wrap.createDiv({ cls: "setting-item-description", text: "「✨ AI回顾」里的「生成回顾」会把当前范围的素材与提示词发到这里配置的提供商（OpenAI 兼容 chat/completions）。不配置也能用：复制素材 → 外部 AI → 粘贴回来。发送前会再确认一次；失败不自动重试；生成结果需审阅后手动保存，不会自动改任务状态或历史。" });
+    // v3.12.40：预设提供商——选一家自动填端点 + 默认模型；模型名可能随各家更新，以「文档」为准；不在列表的选「自定义」手填。只填表单，不碰密钥
+    const preset = cfg.preset || actAiPresetFor(cfg.endpoint);
+    new import_obsidian.Setting(wrap).setName("预设提供商").setDesc("选一家自动填端点与默认模型；模型名可能随各家更新，以「文档」为准；不在列表里的选「自定义」手填。").addDropdown((dd) => {
+      dd.addOption("", "自定义 / 不改");
+      for (const p of ACT_AI_PRESETS) dd.addOption(p.id, p.name);
+      dd.setValue(preset ? preset.id : "");
+      dd.onChange(async (v) => {
+        const p = ACT_AI_PRESETS.find((x) => x.id === v);
+        if (!p) return;
+        plugin.settings.aiProvider = { ...(plugin.settings.aiProvider || {}), endpoint: p.endpoint, model: p.models[0] };
+        await plugin.saveSettings();
+        new import_obsidian.Notice(`[ACT] 已填入 ${p.name} 的端点与默认模型：到控制台创建 API 密钥，再到下方「API 密钥」保存`);
+        this.display();
+      });
+    });
+    const presetInfo = wrap.createDiv({ cls: "setting-item-description act-ai-preset-info" });
+    if (preset) {
+      presetInfo.createEl("span", { text: `当前端点匹配预设「${preset.name}」 · ` });
+      presetInfo.createEl("a", { text: "控制台（取 API Key）", attr: { href: preset.consoleUrl } });
+      presetInfo.createEl("span", { text: " · " });
+      presetInfo.createEl("a", { text: "文档", attr: { href: preset.docUrl } });
+      if (preset.note) presetInfo.createEl("span", { text: ` · ${preset.note}` });
+    } else {
+      presetInfo.createEl("span", { text: "自定义端点：按提供商文档填 Base URL（OpenAI 兼容 chat/completions）；已以 /chat/completions 结尾则原样使用。" });
+    }
     new import_obsidian.Setting(wrap).setName("端点（Base URL）").setDesc("例如 https://api.openai.com/v1；已以 /chat/completions 结尾则原样使用。请求走 Obsidian 宿主 requestUrl（桌面 / 手机同一路径）。").addText((text) => text.setPlaceholder("https://…/v1").setValue(cfg.endpoint).onChange(async (value) => {
       plugin.settings.aiProvider = { ...(plugin.settings.aiProvider || {}), endpoint: String(value || "").trim() };
       await plugin.saveSettings();
     }));
-    new import_obsidian.Setting(wrap).setName("模型").setDesc("提供商的模型名，原样放进请求体。").addText((text) => text.setPlaceholder("gpt-4o-mini 等").setValue(cfg.model).onChange(async (value) => {
+    new import_obsidian.Setting(wrap).setName("模型").setDesc("提供商的模型名，原样放进请求体；匹配预设时下方可直接点选常用模型。").addText((text) => text.setPlaceholder("gpt-4o-mini 等").setValue(cfg.model).onChange(async (value) => {
       plugin.settings.aiProvider = { ...(plugin.settings.aiProvider || {}), model: String(value || "").trim() };
       await plugin.saveSettings();
     }));
+    if (preset) {
+      const chips = wrap.createDiv({ cls: "act-ai-model-chips" });
+      chips.createEl("span", { cls: "setting-item-description", text: `${preset.name} 常用模型（点选填入）：` });
+      for (const m of preset.models) chips.createEl("button", { cls: `act-ai-model-chip${m === cfg.model ? " is-active" : ""}`, text: m, attr: { type: "button" } }).addEventListener("click", async () => {
+        plugin.settings.aiProvider = { ...(plugin.settings.aiProvider || {}), model: m };
+        await plugin.saveSettings();
+        this.display();
+      });
+    }
     const keySetting = new import_obsidian.Setting(wrap).setName("API 密钥").setDesc(cfg.keyStorage === "device" ? (cfg.hasKey ? "已保存到本设备（不随库同步、不进 data.json）；输入新值再点保存 = 覆盖；「清除」删除。设置页不回显。" : "未设置。保存后只存本设备（localStorage），不进 data.json。") : "本环境没有设备存储（localStorage），无法保存密钥：请用「复制素材与提示词」转外部 AI。");
     if (cfg.keyStorage === "device") {
       keySetting.addText((text) => { text.inputEl.type = "password"; text.setPlaceholder(cfg.hasKey ? "已保存（输入新值覆盖）" : "sk-…"); text.onChange((value) => { keySetting.__pendingKey = String(value || ""); }); });

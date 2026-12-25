@@ -1,4 +1,11 @@
 {
+  "3.12.40": [
+    "AI 提供商预设：设置 →「AI 生成」首位新增「预设提供商」下拉，预配 8 家常见 OpenAI 兼容服务——DeepSeek / 智谱 GLM / MiniMax / 阿里云百炼·通义千问 / Moonshot·Kimi / 火山方舟·豆包 / 硅基流动（一个 Key 多家模型）/ OpenAI，每家带 Base URL、常用模型名、控制台（取 API Key）链接、文档链接；选中即填端点 + 默认模型并保存，不必再去各家官网查接入文档；不在列表的选「自定义 / 不改」手填，原端点 / 模型行为不变",
+    "匹配预设时显示「当前端点匹配预设「…」」信息行与「控制台（取 API Key）」「文档」两个可点链接，模型框下方出现该家常用模型 chips（点选即填入并保存，当前模型高亮）；端点改成别的地址 → 自动回到自定义、chips 消失；端点识别忽略大小写 / 尾斜杠 / 末尾 /chat/completions，原端点字符串不被改写",
+    "预设只是预填表单：不内置任何密钥、不替用户注册、不发请求、不碰已保存的密钥；settings.aiProvider 仍只有 endpoint / model 两个字段进 data.json；aiProviderConfig() 新增 presetId / preset；请求路径不变（POST <端点>/chat/completions，Bearer 密钥，模型原样）。端点与模型名来自各家公开文档（2026-12），可能随各家更新——以「文档」链接为准，失效就选「自定义」",
+    "styles.css 新增 .act-ai-model-chips / .act-ai-model-chip / .act-ai-preset-info 样式；测试加载器 __test 暴露 ACT_AI_PRESETS / actAiPresetFor",
+    "新增 test-ai-provider-preset.js 4 条（P1 预设表形状与匹配；P2 选中填入 / 回显 / 链接 / chips / 密钥未动；P3 自定义回退 / 「不改」不改 / /chat/completions 仍匹配；P4 请求路径），D7（test-ai-review-provider）与 P7（test-ai-policy）改为按名字找 Setting；改前红 4/4 → 全量 393/393"
+  ],
   "3.12.39": [
     "J26 区间报告完整 Spec 身份：reportId 由「口径 + 日期 + 时区」扩为规范化完整 Spec（profileId / profileRevision / 起止 / 时区 / 分类 / 项目去重排序 / 样式），任一不同 → 不同身份；目标路径对非默认分类 / 项目加后缀（_全部 / _项目甲+乙），同周不同范围各有自己的文件，不再争同一条路径；applyIntervalReportResult 前置校验与 process 内复核改为按文件前置字段反解完整 Spec 比对（兼容 3.12.34–3.12.38 旧格式 reportId 文件），不同 → spec-mismatch、diff / message 逐项列出差异（分类：仅工作 → 全部；项目：甲 → 乙…）并提示另选目标，正文与元数据都不动",
     "J27 同日多锚点独立身份：事实索引不再按「标题 + 标签」全局唯一化——同日两个锚点（即使同名同项目）各为一条事实（各自 anchors / 轮次 / 完成日）；跨日只在「身份键相同 + 上一轮未完成 + 开放候选唯一」时归并；前日两个同名、次日一个 → 无法证明延续 → 分列并标 ambiguous；一轮完成后同名再出现 = 新一轮，期内完成按轮次计；头部事实索引行提示分列数",

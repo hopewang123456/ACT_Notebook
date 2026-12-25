@@ -8676,3 +8676,10 @@ body.theme-dark .act-calendar__cell.is-today,
   .act-ai-review__gen-row .act-ai-review__link { min-height: 40px; }
   .act-ai-review__gen-confirm .act-ai-review__actions button { flex: 1 1 auto; }
 }
+/* v3.12.40 AI 提供商预设：模型快选 chips + 预设信息行链接 */
+.act-ai-model-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -6px 0 12px 0; }
+.act-ai-model-chips .setting-item-description { margin: 0 4px 0 0; }
+.act-ai-model-chip { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 2px 8px; font-size: var(--font-ui-small); line-height: 1.6; cursor: pointer; background: var(--background-secondary); color: var(--text-normal); }
+.act-ai-model-chip:hover { background: var(--background-modifier-hover); }
+.act-ai-model-chip.is-active { border-color: var(--interactive-accent); color: var(--interactive-accent); }
+.act-ai-preset-info a { color: var(--text-accent); }
